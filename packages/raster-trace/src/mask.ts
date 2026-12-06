@@ -9,8 +9,7 @@
  *
  * Every function reads the image and returns new arrays; the original is never modified.
  */
-import type { PrepareParams } from '../design.js';
-import type { Mask } from '../types.js';
+import type { Mask } from './types.js';
 import type { RGBAImage } from './decode.js';
 import { gaussianBlur } from './morphology.js';
 
@@ -27,6 +26,24 @@ const MAX_LEVEL = LEVELS - 1;
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 /** Length of the RGB diagonal, which normalises a colour distance to [0, 1]. */
 const RGB_DIAGONAL = MAX_LEVEL * Math.sqrt(3);
+
+/** The dials of the threshold cascade. Any object with these fields satisfies it (a schema-derived type, for one). */
+export interface MaskParams {
+  /** `auto` picks alpha for images with meaningful transparency, else luminance at Otsu's value. */
+  mode: 'auto' | 'alpha' | 'luminance' | 'color' | 'adaptive';
+  /** Luminance threshold 0-255; null means "use Otsu's value". */
+  threshold: number | null;
+  /** Swap foreground and background. */
+  invert: boolean;
+  /** Key colour (`#rrggbb`) for mode `color`. */
+  color: string;
+  /** Colour distance tolerance for mode `color`, 0-1. */
+  tolerance: number;
+  /** Adaptive threshold window, in pixels. */
+  window: number;
+  /** Adaptive threshold offset. */
+  offset: number;
+}
 
 /** A mask and the luminance threshold that is (or would be) used, for the UI to display. */
 export interface MaskResult {
@@ -174,7 +191,7 @@ function adaptiveMask(lum: Float32Array, width: number, height: number, window: 
  * Returns the luminance threshold too (Otsu's value unless set manually), so an interface can
  * show it and start its slider there. No morphology happens here: see `cleanMask`.
  */
-export function imageToMask(image: RGBAImage, prepare: Pick<PrepareParams, 'mode' | 'threshold' | 'invert' | 'color' | 'tolerance' | 'window' | 'offset'>): MaskResult {
+export function imageToMask(image: RGBAImage, prepare: MaskParams): MaskResult {
   const { width, height } = image;
   const blurred = gaussianBlur(luminance(image), width, height, LUMINANCE_BLUR_SIGMA);
   const otsu = otsuThreshold(histogramOf(blurred));

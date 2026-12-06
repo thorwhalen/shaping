@@ -6,7 +6,7 @@
  * survive are thinner than `minWidth`. Widths are measured to within one pixel. Sharp convex
  * corners are also flagged, as an opening always rounds them.
  */
-import type { Mask } from '../types.js';
+import type { Mask } from './types.js';
 import { distanceTransform } from './morphology.js';
 
 /** Regions of `mask` thinner than `minWidthPx` pixels, as a mask of the same size. */

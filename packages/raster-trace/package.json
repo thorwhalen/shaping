@@ -1,0 +1,61 @@
+{
+  "name": "raster-trace",
+  "version": "0.1.0",
+  "description": "From pixels to polygons and from SVG to polygons, as pure functions over typed arrays: decode, threshold, morphology, distance field, marching-squares tracing, and DOM-free SVG reading. Runs in Node, browsers and workers.",
+  "license": "MIT",
+  "author": "Thor Whalen",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thorwhalen/shaping.git",
+    "directory": "packages/raster-trace"
+  },
+  "keywords": [
+    "raster",
+    "vectorize",
+    "trace",
+    "marching-squares",
+    "threshold",
+    "otsu",
+    "distance-transform",
+    "svg",
+    "path",
+    "polygon"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./svg": {
+      "types": "./dist/svg.d.ts",
+      "default": "./dist/svg.js"
+    },
+    "./decode": {
+      "types": "./dist/decode.d.ts",
+      "default": "./dist/decode.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "fast-png": "^8.0.0",
+    "jpeg-js": "^0.4.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.2"
+  }
+}

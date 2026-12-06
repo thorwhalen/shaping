@@ -7,28 +7,13 @@
  * page, and between the browser and Node, without conversion. No class instance, no kernel
  * object and no three.js object ever appears in these types.
  */
+import type { Mask, Polygon, Ring, Vec2 } from 'raster-trace';
 
-/** A point in the plane, `[x, y]`, with y pointing up (mathematical orientation). */
-export type Vec2 = [number, number];
+// The plane's data types belong to `raster-trace`, which has no other dependency on shaping.
+export type { Mask, Polygon, Ring, Vec2 };
 
 /** A point in space, `[x, y, z]`. */
 export type Vec3 = [number, number, number];
-
-/** A closed ring of points. The closing edge is implicit: the last point is not repeated. */
-export type Ring = Vec2[];
-
-/** An outer ring plus the rings of its holes. Outer rings are counter-clockwise, holes clockwise. */
-export interface Polygon {
-  outer: Ring;
-  holes: Ring[];
-}
-
-/** A bitonal image: one byte per pixel, non-zero means foreground. Row 0 is the top row. */
-export interface Mask {
-  width: number;
-  height: number;
-  data: Uint8Array;
-}
 
 /** Units a figure's coordinates are expressed in. `unit` means "no physical unit yet". */
 export type Units = 'mm' | 'px' | 'unit';

@@ -5,7 +5,7 @@
  * Euclidean distance transform (Felzenszwalb and Huttenlocher, 2012), the signed distance field
  * and separable blurs of a float field. Every function returns new arrays; none mutates its input.
  */
-import type { Mask } from '../types.js';
+import type { Mask } from './types.js';
 
 /** Pixel connectivity: 4 = edge neighbours only, 8 = edge and corner neighbours. */
 export type Connectivity = 4 | 8;
