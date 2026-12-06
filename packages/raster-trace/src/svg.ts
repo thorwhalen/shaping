@@ -99,33 +99,33 @@ function styleDeclarations(style: string | undefined): Record<string, string> {
 
 // ---------------------------------------------------------------- transforms
 
-/** Affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
-export type Mat = [number, number, number, number, number, number];
-/** The same affine matrix under a plain name. */
-export type Affine2 = Mat;
-const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
+/** Affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. Read-only: transforms are shared values. */
+export type Affine2 = readonly [number, number, number, number, number, number];
+/** The identity transform (frozen). */
+export const IDENTITY_TRANSFORM: Affine2 = Object.freeze([1, 0, 0, 1, 0, 0] as const);
 
 /** `m ∘ n`: apply `n` first, then `m`. */
-const multiply = (m: Mat, n: Mat): Mat => [
+export const composeTransform = (m: Affine2, n: Affine2): Affine2 => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
   m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 
-const apply = (m: Mat, [x, y]: Vec2): Vec2 => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** Apply a transform to a point. */
+export const applyTransform = (m: Affine2, [x, y]: Vec2): Vec2 => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 const numbers = (s: string): number[] => (s.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []).map(Number);
 const rad = (deg: number) => (deg * Math.PI) / 180;
 
 /** Parse an SVG `transform` list (matrix, translate, scale, rotate, skewX, skewY). */
-export function parseTransform(text: string | undefined): Mat {
-  let m = IDENTITY;
+export function parseTransform(text: string | undefined): Affine2 {
+  let m = IDENTITY_TRANSFORM;
   for (const t of (text ?? '').matchAll(/(\w+)\s*\(([^)]*)\)/g)) {
     const a = numbers(t[2]);
-    let n: Mat;
+    let n: Affine2;
     switch (t[1]) {
       case 'matrix':
         if (a.length !== 6) throw new Error(`SVG transform matrix() needs 6 numbers, got ${a.length}.`);
-        n = a as Mat;
+        n = [a[0], a[1], a[2], a[3], a[4], a[5]];
         break;
       case 'translate': n = [1, 0, 0, 1, a[0] ?? 0, a[1] ?? 0]; break;
       case 'scale': n = [a[0] ?? 1, 0, 0, a[1] ?? a[0] ?? 1, 0, 0]; break;
@@ -139,7 +139,7 @@ export function parseTransform(text: string | undefined): Mat {
       case 'skewY': n = [1, Math.tan(rad(a[0] ?? 0)), 0, 1, 0, 0]; break;
       default: throw new Error(`Unknown SVG transform "${t[1]}".`);
     }
-    m = multiply(m, n);
+    m = composeTransform(m, n);
   }
   return m;
 }
@@ -147,12 +147,16 @@ export function parseTransform(text: string | undefined): Mat {
 // ---------------------------------------------------------------- path building
 
 /** One subpath, as a polyline in final coordinates. */
-export interface Sub {
+export interface Subpath {
   points: Ring;
   closed: boolean;
 }
 
-/** What `parsePathData` drives: absolute coordinates only (relative and shorthand commands are resolved), arcs as cubics. */
+/**
+ * What `parsePathData` drives. Coordinates are absolute and in the path's own units: relative and
+ * shorthand commands are resolved, and quadratic curves and arcs arrive as cubics (so a sink cannot
+ * tell what the source command was; a reader that needs that parses `d` itself).
+ */
 export interface PathSink {
   moveTo(p: Vec2): void;
   lineTo(p: Vec2): void;
@@ -162,31 +166,32 @@ export interface PathSink {
 
 /**
  * A `PathSink` that collects subpaths in final coordinates: each point goes through `matrix`, and
- * curves are flattened adaptively to within `tolerance` as they arrive. `subs` holds the result.
+ * curves are flattened adaptively to within `tolerance` (in the matrix's output units) as they arrive.
+ * `subs` holds the result.
  */
 export class PathBuilder implements PathSink {
-  subs: Sub[] = [];
-  private cur: Sub | null = null;
+  subs: Subpath[] = [];
+  private cur: Subpath | null = null;
   private last: Vec2 = [0, 0];
-  constructor(private matrix: Mat, private tolerance: number) {}
+  constructor(private matrix: Affine2, private tolerance: number) {}
 
   moveTo(p: Vec2): void {
-    const q = apply(this.matrix, p);
+    const q = applyTransform(this.matrix, p);
     this.cur = { points: [q], closed: false };
     this.subs.push(this.cur);
     this.last = q;
   }
 
   lineTo(p: Vec2): void {
-    const q = apply(this.matrix, p);
+    const q = applyTransform(this.matrix, p);
     this.sub().points.push(q);
     this.last = q;
   }
 
   cubicTo(c1: Vec2, c2: Vec2, p: Vec2): void {
     const s = this.sub();
-    const end = apply(this.matrix, p);
-    this.flatten(this.last, apply(this.matrix, c1), apply(this.matrix, c2), end, s.points, 0);
+    const end = applyTransform(this.matrix, p);
+    this.flatten(this.last, applyTransform(this.matrix, c1), applyTransform(this.matrix, c2), end, s.points, 0);
     this.last = end;
   }
 
@@ -199,7 +204,7 @@ export class PathBuilder implements PathSink {
   }
 
   /** The subpath being built; after a close, a new one starts where the last one started. */
-  private sub(): Sub {
+  private sub(): Subpath {
     if (!this.cur) {
       this.cur = { points: [this.last], closed: false };
       this.subs.push(this.cur);
@@ -264,8 +269,8 @@ export function arcToCubics(from: Vec2, rxIn: number, ryIn: number, xAxisDeg: nu
 const ARG_COUNT: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
 const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y;
 
-/** Feed SVG path data to a builder (local coordinates; the builder transforms and flattens). */
-export function parsePathData(d: string, out: PathSink): void {
+/** Feed SVG path data to a sink (local coordinates; a `PathBuilder` transforms and flattens). */
+export function parsePathData(d: string, sink: PathSink): void {
   let pos = 0;
   const skip = () => {
     while (pos < d.length && /[\s,]/.test(d[pos])) pos++;
@@ -304,36 +309,36 @@ export function parsePathData(d: string, out: PathSink): void {
       case 'm': {
         cur = [ox + num(), oy + num()];
         start = cur;
-        out.moveTo(cur);
+        sink.moveTo(cur);
         cmd = rel ? 'l' : 'L'; // further pairs are implicit line-tos
         break;
       }
-      case 'l': cur = [ox + num(), oy + num()]; out.lineTo(cur); break;
-      case 'h': cur = [ox + num(), cur[1]]; out.lineTo(cur); break;
-      case 'v': cur = [cur[0], oy + num()]; out.lineTo(cur); break;
+      case 'l': cur = [ox + num(), oy + num()]; sink.lineTo(cur); break;
+      case 'h': cur = [ox + num(), cur[1]]; sink.lineTo(cur); break;
+      case 'v': cur = [cur[0], oy + num()]; sink.lineTo(cur); break;
       case 'c': {
         const c1: Vec2 = [ox + num(), oy + num()], c2: Vec2 = [ox + num(), oy + num()], p: Vec2 = [ox + num(), oy + num()];
-        out.cubicTo(c1, c2, p);
+        sink.cubicTo(c1, c2, p);
         [cubic, cur] = [c2, p];
         break;
       }
       case 's': {
         const c1: Vec2 = lastCubic ? [2 * cur[0] - lastCubic[0], 2 * cur[1] - lastCubic[1]] : cur;
         const c2: Vec2 = [ox + num(), oy + num()], p: Vec2 = [ox + num(), oy + num()];
-        out.cubicTo(c1, c2, p);
+        sink.cubicTo(c1, c2, p);
         [cubic, cur] = [c2, p];
         break;
       }
       case 'q': {
         const q: Vec2 = [ox + num(), oy + num()], p: Vec2 = [ox + num(), oy + num()];
-        out.cubicTo(...quadraticToCubic(cur, q, p));
+        sink.cubicTo(...quadraticToCubic(cur, q, p));
         [quad, cur] = [q, p];
         break;
       }
       case 't': {
         const q: Vec2 = lastQuad ? [2 * cur[0] - lastQuad[0], 2 * cur[1] - lastQuad[1]] : cur;
         const p: Vec2 = [ox + num(), oy + num()];
-        out.cubicTo(...quadraticToCubic(cur, q, p));
+        sink.cubicTo(...quadraticToCubic(cur, q, p));
         [quad, cur] = [q, p];
         break;
       }
@@ -341,12 +346,12 @@ export function parsePathData(d: string, out: PathSink): void {
         const [rx, ry, rot] = [num(), num(), num()];
         const large = flag(), sweep = flag();
         const p: Vec2 = [ox + num(), oy + num()];
-        for (const piece of arcToCubics(cur, rx, ry, rot, large, sweep, p)) out.cubicTo(...piece);
+        for (const piece of arcToCubics(cur, rx, ry, rot, large, sweep, p)) sink.cubicTo(...piece);
         cur = p;
         break;
       }
       case 'z':
-        out.close();
+        sink.close();
         cur = start;
         break;
     }
@@ -461,7 +466,7 @@ export function cssColor(value: string): string | undefined {
 // ---------------------------------------------------------------- the document walk
 
 interface Style {
-  matrix: Mat;
+  matrix: Affine2;
   fill: string;
   fillRule: FillRule;
 }
@@ -487,7 +492,7 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
   if (props.display === 'none' || props.visibility === 'hidden') return null;
   const fill = props.fill ?? parent.fill;
   return {
-    matrix: multiply(parent.matrix, parseTransform(props.transform)),
+    matrix: composeTransform(parent.matrix, parseTransform(props.transform)),
     fill: fill === 'currentColor' ? DEFAULT_FILL : fill,
     fillRule: props['fill-rule'] === 'evenodd' ? 'evenodd' : props['fill-rule'] === 'nonzero' ? 'nonzero' : parent.fillRule,
   };
@@ -496,7 +501,7 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
 /** All filled shapes under a node, in document order. */
 function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   const name = node.name;
-  if (TEXTS.has(name)) throw new Error('This SVG contains text. Text cannot be shaped: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
+  if (TEXTS.has(name)) throw new Error('This SVG contains text. Text has no outline here: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
   if (SKIPPED.has(name)) return [];
   const style = styleOf(node, parent);
   if (!style) return [];
@@ -504,7 +509,7 @@ function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   if (name === 'use') {
     const target = env.ids.get((node.attrs.href ?? '').replace(/^#/, ''));
     if (!target || depth >= MAX_USE_DEPTH) return [];
-    const at = multiply(style.matrix, [1, 0, 0, 1, attrNumber(node, 'x'), attrNumber(node, 'y')]);
+    const at = composeTransform(style.matrix, [1, 0, 0, 1, attrNumber(node, 'x'), attrNumber(node, 'y')]);
     return shapesOf(target, { ...style, matrix: at }, env, depth + 1);
   }
   const d = shapeToPathData(node);
@@ -539,9 +544,9 @@ function topLevelParts(node: XmlNode, parent: Style, env: Env, out: Array<{ id?:
 export type SvgUnits = 'mm' | 'unit';
 
 interface Root {
-  /** The view box (or page), transformed like the drawing: the figure's frame. */
+  /** The view box (or page), transformed like the drawing. */
   frame?: { min: Vec2; max: Vec2 };
-  matrix: Mat;
+  matrix: Affine2;
   units: SvgUnits;
   extent: number | undefined;
 }
@@ -551,13 +556,13 @@ const parseLength = (s: string | undefined): { value: number; unit: string } | n
   return m ? { value: Number(m[1]), unit: m[2].toLowerCase() } : null;
 };
 
-function framed(m: Mat, x: number, y: number, w: number, h: number): { min: Vec2; max: Vec2 } {
-  const a = apply(m, [x, y]);
-  const b = apply(m, [x + w, y + h]);
+function framed(m: Affine2, x: number, y: number, w: number, h: number): { min: Vec2; max: Vec2 } {
+  const a = applyTransform(m, [x, y]);
+  const b = applyTransform(m, [x + w, y + h]);
   return { min: [Math.min(a[0], b[0]), Math.min(a[1], b[1])], max: [Math.max(a[0], b[0]), Math.max(a[1], b[1])] };
 }
 
-/** Root transform (viewBox, physical size, y flip), the figure's units and the drawing's longest side. */
+/** Root transform (viewBox, physical size, y flip), the units and the drawing's longest side. */
 function rootOf(svg: XmlNode): Root {
   const vb = numbers(svg.attrs.viewBox ?? '');
   const box = vb.length === 4 && vb[2] > 0 && vb[3] > 0 ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] } : null;
@@ -580,7 +585,7 @@ function rootOf(svg: XmlNode): Root {
   const userHeight = userSize(height, box?.h);
   const userWidth = userSize(width, box?.w);
   const top = (box?.y ?? 0) + (userHeight ?? 0);
-  const matrix: Mat = [scale, 0, 0, -scale, -(box?.x ?? 0) * scale, top * scale];
+  const matrix: Affine2 = [scale, 0, 0, -scale, -(box?.x ?? 0) * scale, top * scale];
   const longest = userWidth !== undefined && userHeight !== undefined ? Math.max(userWidth, userHeight) * scale : undefined;
   const frame = userWidth !== undefined && userHeight !== undefined ? framed(matrix, box?.x ?? 0, box?.y ?? 0, userWidth, userHeight) : undefined;
   return { matrix, units, extent: longest, ...(frame ? { frame } : {}) };
@@ -617,14 +622,21 @@ export function svgToParts(svgText: string): SvgParts {
   const rootStyle = styleOf(svg, start) ?? start;
   for (const c of svg.children) topLevelParts(c, rootStyle, env, found);
   if (found.length === 0) {
-    throw new Error('This SVG has no filled shapes. Outlines drawn only as strokes cannot be shaped: convert strokes to paths (Inkscape: Path > Stroke to Path) and give them a fill.');
+    throw new Error('This SVG has no filled shapes. Outlines drawn only as strokes have no area: convert strokes to paths (Inkscape: Path > Stroke to Path) and give them a fill.');
   }
-  return { units: root.units, ...(root.frame ? { frame: root.frame } : {}), parts: found.map((f, i) => toPart(f, i, found)) };
+  const partIdList = partIds(found);
+  return { units: root.units, ...(root.frame ? { frame: root.frame } : {}), parts: found.map((f, i) => ({ id: partIdList[i], polygons: f.shapes.flatMap((s) => s.polygons), color: f.shapes.find((s) => s.color)?.color })) };
 }
 
-function toPart(item: { id?: string; shapes: Shape[] }, index: number, all: Array<{ id?: string }>): SvgPart {
-  const id = item.id && all.findIndex((o) => o.id === item.id) === index ? item.id : `s${index + 1}`;
-  return { id, polygons: item.shapes.flatMap((s) => s.polygons), color: item.shapes.find((s) => s.color)?.color };
+/** Ids: an element's own `id` when it is the first to use it, else `s<position>` (suffixed if that is taken). */
+function partIds(found: Array<{ id?: string }>): string[] {
+  const taken = new Set<string>();
+  const own = found.map((f) => (f.id && !taken.has(f.id) ? (taken.add(f.id), f.id) : undefined));
+  return own.map((id, index) => {
+    if (id) return id;
+    let generated = `s${index + 1}`;
+    while (taken.has(generated)) generated += '-';
+    taken.add(generated);
+    return generated;
+  });
 }
-
-export { multiply as composeTransform, apply as applyTransform, IDENTITY as IDENTITY_TRANSFORM };

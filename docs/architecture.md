@@ -149,6 +149,8 @@ See `names.md`. Recommendation: keep **shaping**. It is free on npm as an unscop
 
 Recommendation: **A now, B when a genre has a reason to be released on its own** (a heavy dependency, a different licence, an outside author). Under A the genres are already written as if they were outside the core, so the move to B does not change any code that calls them.
 
+**Amendment, 2026-12-06 (shaping#20, ADR 0003).** A third workspace member, `packages/raster-trace`, holds the stages that need no kernel: decode, mask, morphology, trace to rings, colour clustering, the width check and the DOM-free SVG reader. `packages/shaping` depends on it (never the reverse), re-exports it from `shaping/imaging`, and adds what needs the kernel (`traceMask`, `svgToFigure`, figures, drawing). Core types for the plane (`Vec2`, `Ring`, `Polygon`, `Mask`) are defined there and re-exported from the core.
+
 ### 9.3 Smaller points, with a default if there is no answer
 
 | Question | Default |

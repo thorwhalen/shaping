@@ -13,6 +13,10 @@ Full text: `docs/architecture.md`. Evidence: `docs/research_report.md`.
 
 source → prepare → `Figure` → `genre.build(figures, params, { kernel })` → `Model` → viewer, exporters, checks, animation.
 
+## Packages
+
+`packages/shaping` depends on `packages/raster-trace` (pixels and SVG to polygons, no kernel, no zod); never the reverse. The plane's data types (`Vec2`, `Ring`, `Polygon`, `Mask`) are defined in `raster-trace`. Root `build` and `typecheck` build `raster-trace` first; tests and the app read it from source through an alias. ADR 0003.
+
 ## Rules
 
 1. **What is shown is what is exported.** The viewer never builds geometry. If an effect changes the solid, it changes the `Design` and the `Model` is rebuilt. No shader that fakes geometry.

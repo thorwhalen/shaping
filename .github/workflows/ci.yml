@@ -44,6 +44,8 @@ jobs:
       - run: pnpm --filter raster-trace run build
       - run: pnpm --filter raster-trace typecheck
       - run: pnpm --filter raster-trace test
+      - name: raster-trace installs from a packed tarball with only its decoders
+        run: node scripts/smoke-raster-trace.mjs
       - run: pnpm --filter shaping typecheck
       - run: pnpm --filter shaping test
       - run: pnpm build:lib
@@ -77,18 +79,45 @@ jobs:
           npm --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:lib
-      - name: Decide whether to publish
+      # raster-trace first: shaping depends on it (workspace:^ becomes ^<version> when published).
+      # A first publish of a name cannot use trusted publishing: the owner publishes it by hand once.
+      - name: Decide whether to publish raster-trace
+        id: trace
+        run: |
+          set -euo pipefail
+          TRACE=$(node -p "require('./packages/raster-trace/package.json').version")
+          OURS=$(npm view raster-trace repository.url 2>/dev/null || true)
+          if [[ -z "$OURS" ]]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::raster-trace is not on npm yet: publish its first version by hand (trusted publishing needs the package to exist). shaping is not published until then."
+          elif [[ "$OURS" != *thorwhalen/shaping* ]]; then
+            echo "::error::the npm package raster-trace belongs to another repository ($OURS), not this one."; exit 1
+          elif npm view "raster-trace@$TRACE" version >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "raster-trace@$TRACE is already on npm."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish raster-trace
+        if: steps.trace.outputs.new == 'true'
+        working-directory: packages/raster-trace
+        run: pnpm publish --access public --no-git-checks --provenance
+      - name: Decide whether to publish shaping
         id: version
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./packages/shaping/package.json').version")
           TRACE=$(node -p "require('./packages/raster-trace/package.json').version")
-          # shaping depends on raster-trace (workspace:* becomes ^$TRACE when published): without this repository's own
-          # raster-trace on npm, shaping would install broken, or install somebody else's package of that name.
-          TRACE_REPO=$(npm view "raster-trace@$TRACE" repository.url 2>/dev/null || true)
+          TRACE_REPO=""
+          for i in 1 2 3 4 5 6; do
+            TRACE_REPO=$(npm view "raster-trace@$TRACE" repository.url 2>/dev/null || true)
+            [[ "$TRACE_REPO" == *thorwhalen/shaping* ]] && break
+            [[ "${{ steps.trace.outputs.new }}" == "true" ]] || break
+            sleep 10
+          done
           if [[ "$TRACE_REPO" != *thorwhalen/shaping* ]]; then
             echo "new=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::raster-trace@$TRACE from thorwhalen/shaping is not on npm yet, so shaping is not published: publish raster-trace first, by hand (a first publish cannot use trusted publishing)."
+            echo "::warning::raster-trace@$TRACE from this repository is not on npm, so shaping is not published: shaping depends on it."
           elif ! npm view shaping version >/dev/null 2>&1; then
             echo "new=false" >> "$GITHUB_OUTPUT"
             echo "::warning::shaping is not on npm yet. Trusted publishing cannot do a first publish: publish the first version locally, then add the Trusted Publisher (npm's trusted publishing needs the package to exist)."

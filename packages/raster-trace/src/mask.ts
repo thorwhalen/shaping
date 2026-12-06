@@ -27,7 +27,7 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 /** Length of the RGB diagonal, which normalises a colour distance to [0, 1]. */
 const RGB_DIAGONAL = MAX_LEVEL * Math.sqrt(3);
 
-/** The dials of the threshold cascade. shaping's `PrepareParams` satisfies this structurally. */
+/** The dials of the threshold cascade. Any object with these fields satisfies it (a schema-derived type, for one). */
 export interface MaskParams {
   /** `auto` picks alpha for images with meaningful transparency, else luminance at Otsu's value. */
   mode: 'auto' | 'alpha' | 'luminance' | 'color' | 'adaptive';

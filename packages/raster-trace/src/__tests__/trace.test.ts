@@ -145,6 +145,17 @@ describe('SVG helpers', () => {
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([5, 9]); // y flipped: rows 1..5 from the top
   });
 
+  it('shares no mutable transform between calls', () => {
+    expect(Object.isFrozen(IDENTITY_TRANSFORM)).toBe(true);
+    expect(() => (parseTransform('') as unknown as number[]).push(1)).toThrow();
+  });
+
+  it('gives every part a distinct id, even when an element id looks generated', () => {
+    const { parts } = svgToParts('<svg><rect id="s2" width="1" height="1"/><rect width="2" height="2"/><rect id="s2" width="3" height="3"/></svg>');
+    expect(new Set(parts.map((p) => p.id)).size).toBe(3);
+    expect(parts[0].id).toBe('s2');
+  });
+
   it('refuses text and stroke-only artwork with advice', () => {
     expect(() => svgToParts('<svg><text>a</text></svg>')).toThrow(/convert it to paths/);
     expect(() => svgToParts('<svg><path fill="none" stroke="#000" d="M0 0L5 5"/></svg>')).toThrow(/no filled shapes/);

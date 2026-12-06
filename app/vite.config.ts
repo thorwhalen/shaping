@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from 'vite';
 // The app compiles the library from source, so a change in packages/shaping shows up without a separate build.
 const vendor = (p: string) => fileURLToPath(new URL(`../vendor/previz/dist/${p}`, import.meta.url));
 const lib = (p: string) => fileURLToPath(new URL(`../packages/shaping/src/${p}`, import.meta.url));
+const trace = (p: string) => fileURLToPath(new URL(`../packages/raster-trace/src/${p}`, import.meta.url));
 
 /** Stamps the service worker with this build's id, so each build installs a new worker and drops the old caches. */
 const stampServiceWorker = (): Plugin => {
@@ -32,6 +33,8 @@ export default defineConfig({
     alias: [
       { find: /^shaping$/, replacement: lib('index.ts') },
       { find: /^shaping\/(export|imaging|animate|fonts)$/, replacement: lib('$1/index.ts') },
+      { find: /^raster-trace$/, replacement: trace('index.ts') },
+      { find: /^raster-trace\/(svg|decode)$/, replacement: trace('$1.ts') },
       // previz is private and not on npm: it is unpacked into vendor/ (scripts/vendor-previz.mjs).
       { find: /^previz$/, replacement: vendor('index.js') },
       { find: /^previz\/(render|gif|video|play|formulas|commands)$/, replacement: vendor('$1/index.js') },

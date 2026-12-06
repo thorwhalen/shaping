@@ -17,13 +17,13 @@ import {
   maskArea,
   polygonArea,
   removeSmallComponents,
-  resizeImage,
   thinFeatures,
   toHexColor,
   traceRings,
   type RGBAImage,
   type TraceOptions,
 } from 'raster-trace';
+import { resizeImage } from 'raster-trace/decode';
 import { traceMask } from './trace.js';
 
 /** What the imaging functions need from their caller: the kernel that does the 2D booleans. */

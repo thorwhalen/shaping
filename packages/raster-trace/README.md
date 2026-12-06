@@ -1,9 +1,10 @@
 # raster-trace
 
-From pixels to polygons, and from SVG to polygons, as pure functions over typed arrays. Runs in Node, in browsers and in Web Workers. No solid kernel, no schema library, no framework: the only dependencies are the two image decoders (`fast-png`, `jpeg-js`), and `raster-trace/svg` loads without them.
+From pixels to polygons, and from SVG to polygons, as pure functions over typed arrays. Runs in Node, in browsers and in Web Workers. No solid kernel, no schema library, no framework: the only dependencies are the two image decoders (`fast-png`, `jpeg-js`), used by `raster-trace/decode` alone; the main entry and `raster-trace/svg` load without them.
 
 ```ts
-import { decodeImage, imageToMask, traceRings } from 'raster-trace';
+import { imageToMask, traceRings } from 'raster-trace';
+import { decodeImage } from 'raster-trace/decode';
 
 const image = await decodeImage(bytes, 'image/png', 768);          // RGBA pixels, longest side <= 768
 const { mask } = imageToMask(image, { mode: 'auto', threshold: null, invert: false, color: '#000000', tolerance: 0.25, window: 31, offset: 5 });
@@ -16,7 +17,7 @@ Already have a mask (a segmentation output, say)? Skip the first two lines: a `M
 
 | Stage | Functions |
 |---|---|
-| decode | `decodeImage`, `sniffFormat`, `resizeImage` (PNG and JPEG anywhere; the browser's decoder for WebP and HEIC) |
+| decode (`raster-trace/decode`) | `decodeImage`, `sniffFormat`, `resizeImage` (PNG and JPEG anywhere; the browser's decoder for WebP and HEIC) |
 | mask | `imageToMask` (alpha, Otsu luminance, key colour, adaptive), `otsuThreshold`, `luminance` |
 | morphology | `labelComponents`, `removeSmallComponents`, `fillHoles`, `distanceTransform`, `signedDistanceField`, `gaussianBlur`, `boxBlur` |
 | trace | `traceRings` (mask to polygons: one contour extraction on one smoothed signed distance field, so grow, shrink and smooth are one dial), `marchingSquares`, `simplifyRing`, `nestRings`, `signedArea`, `polygonArea` |

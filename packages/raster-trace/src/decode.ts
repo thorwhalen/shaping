@@ -67,7 +67,7 @@ async function decodeByFormat(bytes: Uint8Array, format: ImageFormat, mediaType?
     case 'jpeg':
       return decodeJpegBytes(bytes);
     case 'heic':
-      throw new Error('HEIC needs a browser that can decode it. Convert the photo to PNG or JPEG, or open the app in Safari.');
+      throw new Error('HEIC needs a browser that can decode it. Convert the photo to PNG or JPEG, or use a browser that can decode it, such as Safari.');
     default:
       throw new Error(`Cannot decode this image (${format}) outside a browser. Use PNG or JPEG.`);
   }

@@ -21,15 +21,17 @@ describe('what this package may depend on', () => {
     expect(Object.keys(pkg.dependencies).sort()).toEqual(['fast-png', 'jpeg-js']);
   });
 
-  it('keeps the SVG reader free of the decoders, so `raster-trace/svg` loads without them', () => {
+  it('keeps the root entry and the SVG reader free of the decoders', () => {
     const reachable = (file: string, seen = new Set<string>()): Set<string> => {
       if (seen.has(file)) return seen;
       seen.add(file);
       for (const i of runtimeImports(file)) if (i.startsWith('./')) reachable(i.slice(2).replace(/\.js$/, '.ts'), seen);
       return seen;
     };
-    const files = reachable('svg.ts');
-    expect(files.has('decode.ts')).toBe(false);
-    for (const f of files) for (const i of runtimeImports(f)) expect(i.startsWith('./'), `${f} imports ${i}`).toBe(true);
+    for (const entry of ['svg.ts', 'index.ts']) {
+      const files = reachable(entry);
+      expect(files.has('decode.ts'), `${entry} reaches decode.ts`).toBe(false);
+      for (const f of files) for (const i of runtimeImports(f)) expect(i.startsWith('./'), `${f} imports ${i}`).toBe(true);
+    }
   });
 });

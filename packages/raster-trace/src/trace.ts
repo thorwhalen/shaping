@@ -7,7 +7,7 @@
  * interpolated to sub-pixel positions, saddles are resolved by the cell's mean, rings are
  * simplified with Ramer-Douglas-Peucker and holes are nested under the outer ring that contains them.
  * Simplified contours can touch, so a caller that needs a clean region unions the result itself
- * (shaping does, in its geometry kernel); this package has no solid kernel and no such dependency.
+ * (for example with a geometry kernel); this package has no solid kernel and no such dependency.
  *
  * Output coordinates are pixels with y pointing UP (y = height - row); outer rings are
  * counter-clockwise and holes clockwise.
