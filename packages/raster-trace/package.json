@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "From pixels to polygons and from SVG to polygons, as pure functions over typed arrays: decode, threshold, morphology, distance field, marching-squares tracing, and DOM-free SVG reading. Runs in Node, browsers and workers.",
   "license": "MIT",
+  "author": "Thor Whalen",
   "type": "module",
   "repository": {
     "type": "git",
@@ -23,7 +24,8 @@
   ],
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

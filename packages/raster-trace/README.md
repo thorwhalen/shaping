@@ -56,4 +56,4 @@ From a sibling checkout (the package builds to `dist`; run `pnpm build` once in 
 
 With pnpm this installs the package and its two decoders (`fast-png`, `jpeg-js`, and their `fflate` and `iobuffer`): five packages in all. With npm, add `--install-links`, or npm links the folder and does not install its dependencies.
 
-MIT licence. Part of the [shaping](https://github.com/thorwhalen/shaping) workspace, which uses it for its image, SVG and drawing sources.
+MIT licence. Dependencies: `fast-png` and its `iobuffer` and `fflate` (MIT), `jpeg-js` (BSD-3-Clause, with Apache-2.0 code in its decoder; keep its notices when you bundle). Part of the [shaping](https://github.com/thorwhalen/shaping) workspace, which uses it for its image, SVG and drawing sources.

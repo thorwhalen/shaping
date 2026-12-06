@@ -1,6 +1,6 @@
 # ADR 0003 — The raster and SVG stages are their own package, `raster-trace`
 
-**Context.** The stages that turn pixels or SVG into polygons (decode, mask, morphology, trace, cluster, the width check, and the DOM-free SVG reader) are pure functions over typed arrays, useful to anyone who vectorises a mask or reads an SVG: a floor-plan reader needs exactly these steps (issue #20). Installing shaping for them pulled about 71 transitive packages (manifold-3d, glTF tooling, native binaries). A fleet search found no other implementation of marching squares, thinning or SVG path parsing in JS/TS or Python, so this is an extraction, not a new component. Evidence: the prior-art record for this issue, rows R1–R14, cited below.
+**Context.** The stages that turn pixels or SVG into polygons (decode, mask, morphology, trace, cluster, the width check, and the DOM-free SVG reader) are pure functions over typed arrays, useful to anyone who vectorises a mask or reads an SVG (issue #20). Installing shaping for them pulled about 71 transitive packages (manifold-3d, glTF tooling, native binaries). A search of the owner's JS/TS and Python packages found no other implementation of marching squares, thinning or SVG path parsing, so this is an extraction, not a new component. Evidence: rows R1–R14 of `docs/research/imaging-extraction.md`, cited below.
 
 **Decision.**
 
