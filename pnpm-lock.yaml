@@ -102,6 +102,25 @@ importers:
         specifier: ^5.0.2
         version: 5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(jiti@2.7.0))
 
+  packages/raster-trace:
+    dependencies:
+      fast-png:
+        specifier: ^8.0.0
+        version: 8.0.0
+      jpeg-js:
+        specifier: ^0.4.4
+        version: 0.4.4
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.0.2
+        version: 5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(jiti@2.7.0))
+
   packages/shaping:
     dependencies:
       fast-png:
@@ -110,9 +129,6 @@ importers:
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
-      jpeg-js:
-        specifier: ^0.4.4
-        version: 0.4.4
       manifold-3d:
         specifier: 3.5.4
         version: 3.5.4(@gltf-transform/core@4.5.0)(@gltf-transform/extensions@4.5.0)(@gltf-transform/functions@4.5.0(@types/node@22.20.5))(esbuild-wasm@0.27.7)
@@ -122,6 +138,9 @@ importers:
       perfect-freehand:
         specifier: ^1.2.3
         version: 1.2.3
+      raster-trace:
+        specifier: workspace:*
+        version: link:../raster-trace
       woff2-encoder:
         specifier: 2.0.0
         version: 2.0.0

@@ -15,7 +15,7 @@ import type { DrawingSource, DrawObject } from '../design.js';
 import type { Kernel, Region } from '../kernel/types.js';
 import type { Figure, Polygon, Ring, Vec2 } from '../types.js';
 import { partId, type ImagingContext } from './figure.js';
-import { polygonArea } from './trace.js';
+import { polygonArea } from 'raster-trace';
 
 /** Vertices per half circle of a capsule end. */
 const CAP_SEGMENTS = 12;

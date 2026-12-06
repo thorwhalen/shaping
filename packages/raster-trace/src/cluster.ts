@@ -5,7 +5,7 @@
  * farthest-point selection, and Lloyd's iterations run on a bounded sample. The same image and
  * `k` always give the same clusters.
  */
-import type { Mask } from '../types.js';
+import type { Mask } from './types.js';
 import type { RGBAImage } from './decode.js';
 
 export interface ClusterOptions {

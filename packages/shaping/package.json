@@ -72,10 +72,10 @@
   "dependencies": {
     "fast-png": "^8.0.0",
     "fflate": "^0.8.3",
-    "jpeg-js": "^0.4.4",
     "manifold-3d": "3.5.4",
     "opentype.js": "2.0.0",
     "perfect-freehand": "^1.2.3",
+    "raster-trace": "workspace:*",
     "woff2-encoder": "2.0.0",
     "zod": "^4.6.5"
   },

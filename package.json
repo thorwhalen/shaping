@@ -5,10 +5,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "pnpm -r --filter shaping --filter shaping-app run build",
-    "build:lib": "pnpm --filter shaping run build",
+    "build": "pnpm --filter raster-trace run build && pnpm -r --filter shaping --filter shaping-app run build",
+    "build:lib": "pnpm --filter raster-trace run build && pnpm --filter shaping run build",
     "test": "pnpm -r run test",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "pnpm --filter raster-trace run build && pnpm -r run typecheck",
     "shaping": "node packages/shaping/dist/cli.js",
     "dev": "pnpm --filter shaping-app run dev"
   },

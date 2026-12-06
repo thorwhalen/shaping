@@ -9,6 +9,10 @@ metadata:
 
 Evidence: `docs/research_report.md`, Part A.
 
+## Where the code lives
+
+The raster stages (decode, mask, morphology, trace, cluster, `thinFeatures`) and the DOM-free SVG reader are the package `packages/raster-trace` (ADR 0003), with no kernel, zod or perfect-freehand: it stops at `traceRings` and `svgToParts`, un-unioned. Shaping's `src/imaging/` keeps what needs the kernel or the design schema: `trace.ts` (`traceMask`, the union), `svg.ts` (`svgToFigure`), `figure.ts`, `drawing.ts`, and `index.ts`, which re-exports the package so `shaping/imaging` is unchanged. Put new pure raster or SVG code in the package; if it needs `Kernel`, `Figure` or `PrepareParams`, it belongs here. `thinFeatures` is a width check, not a skeleton.
+
 ## Rules
 
 1. **The original image stays in memory.** Every dial re-runs from the original. No step overwrites its input.

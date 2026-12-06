@@ -14,19 +14,17 @@ import type { DrawingSource, ImageSource, PrepareParams, SvgSource } from '../de
 import type { Kernel } from '../kernel/types.js';
 import type { SourceResolvers } from '../sources/index.js';
 import type { Figure } from '../types.js';
-import { decodeImage } from './decode.js';
+import { decodeImage } from 'raster-trace';
 import { drawingToFigure } from './drawing.js';
 import { imageToFigure, type ImagingContext } from './figure.js';
 import { svgToFigure } from './svg.js';
 
-export * from './decode.js';
-export * from './mask.js';
-export * from './morphology.js';
+// The raster stages and the SVG readers live in the `raster-trace` package (no kernel, no schema
+// library); this module adds what needs shaping's kernel and design types.
+export * from 'raster-trace';
 export * from './trace.js';
-export * from './cluster.js';
 export * from './figure.js';
-export * from './thin.js';
-export { svgToFigure, parseXml, parseTransform, parsePathData, arcToCubics, cssColor } from './svg.js';
+export { svgToFigure } from './svg.js';
 export { drawingToFigure, objectPolygons, capsuleRing, PEN_OPTIONS } from './drawing.js';
 
 /** Bytes of a source, with the media type when the loader knows it. */

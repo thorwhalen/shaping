@@ -41,6 +41,9 @@ jobs:
           (cd ../previz && npx --yes pnpm@11 install && npx --yes pnpm@11 build)
           node scripts/vendor-previz.mjs
           echo "available=true" >> "$GITHUB_OUTPUT"
+      - run: pnpm --filter raster-trace run build
+      - run: pnpm --filter raster-trace typecheck
+      - run: pnpm --filter raster-trace test
       - run: pnpm --filter shaping typecheck
       - run: pnpm --filter shaping test
       - run: pnpm build:lib
@@ -79,7 +82,12 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./packages/shaping/package.json').version")
-          if ! npm view shaping version >/dev/null 2>&1; then
+          TRACE=$(node -p "require('./packages/raster-trace/package.json').version")
+          if ! npm view "raster-trace@$TRACE" version >/dev/null 2>&1; then
+            # shaping depends on raster-trace (workspace:* becomes ^$TRACE when published): without it on npm, shaping would install broken.
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::raster-trace@$TRACE is not on npm yet, so shaping is not published: publish raster-trace first (see the fleet npm-publishing skill)."
+          elif ! npm view shaping version >/dev/null 2>&1; then
             echo "new=false" >> "$GITHUB_OUTPUT"
             echo "::warning::shaping is not on npm yet. Trusted publishing cannot do a first publish: publish the first version locally, then add the Trusted Publisher. See the fleet npm-publishing skill."
           elif npm view "shaping@$VERSION" version >/dev/null 2>&1; then

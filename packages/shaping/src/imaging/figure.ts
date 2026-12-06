@@ -10,12 +10,21 @@
 import type { PrepareParams } from '../design.js';
 import type { Kernel } from '../kernel/types.js';
 import type { Figure, Mask, Part, Polygon } from '../types.js';
-import { clusterColors } from './cluster.js';
-import { resizeImage, type RGBAImage } from './decode.js';
-import { imageToMask, toHexColor } from './mask.js';
-import { fillHoles, maskArea, removeSmallComponents } from './morphology.js';
-import { thinFeatures } from './thin.js';
-import { polygonArea, traceMask, traceRings, type TraceOptions } from './trace.js';
+import {
+  clusterColors,
+  fillHoles,
+  imageToMask,
+  maskArea,
+  polygonArea,
+  removeSmallComponents,
+  resizeImage,
+  thinFeatures,
+  toHexColor,
+  traceRings,
+  type RGBAImage,
+  type TraceOptions,
+} from 'raster-trace';
+import { traceMask } from './trace.js';
 
 /** What the imaging functions need from their caller: the kernel that does the 2D booleans. */
 export interface ImagingContext {
