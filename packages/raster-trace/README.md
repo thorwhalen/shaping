@@ -26,6 +26,7 @@ Already have a mask (a segmentation output, say)? Skip the first two lines: a `M
 | width check | `thinFeatures(mask, minWidthPx)`: where is the shape thinner than a width? A printability overlay, **not** a skeleton or centreline extractor |
 | width | `componentThickness(mask)`: the component statistics plus each one's typical stroke width |
 | skeleton | `thinMask(mask)`: Zhang-Suen thinning to a one-pixel skeleton ; `skeletonGraph(skeleton, { minSpur })`: its nodes and polyline edges, with short branches pruned |
+| SVG walk | `walkSvg(parseXml(text), (node, style) => …)`: every displayed element with its inherited transform and fill, `use` followed |
 | SVG | `svgToParts`, `parseXml`, `parseTransform`, `parsePathData`, `PathBuilder`, `arcToCubics`, `shapeToPathData`, `ringsToPolygons`, `cssColor`, and the transform algebra (`composeTransform`, `applyTransform`, `IDENTITY_TRANSFORM`) |
 
 Simplified contours can touch. `traceRings` does not union them (that needs a 2D boolean engine); run the result through whichever one you have.
