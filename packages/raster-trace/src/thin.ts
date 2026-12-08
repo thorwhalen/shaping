@@ -1,5 +1,6 @@
 /**
- * Printability overlay: where is the shape thinner than a given width?
+ * Widths: how thick each component is, and where a shape is thinner than a given width (the
+ * printability overlay). The rest of this note is about the overlay.
  *
  * A morphological opening tested through the distance field. A pixel survives the opening when a
  * disc of radius `minWidth / 2` fits inside the shape and covers it; the regions that do not
@@ -7,7 +8,40 @@
  * corners are also flagged, as an opening always rounds them.
  */
 import type { Mask } from './types.js';
-import { distanceTransform } from './morphology.js';
+import { componentStats, distanceTransform, type Labeling, type Region } from './morphology.js';
+import { thinMask } from './skeleton.js';
+
+/** Distance of every pixel of `mask` to the nearest background pixel, the image border included. */
+function depthOf(mask: Mask): (i: number) => number {
+  const { width: w, height: h, data } = mask;
+  const inside = distanceTransform(padWithBackground(data.map((v) => (v ? 0 : 1)), w, h), w + 2, h + 2);
+  return (i) => inside[(Math.floor(i / w) + 1) * (w + 2) + (i % w) + 1];
+}
+
+/**
+ * `componentStats` (8-connected) with each region's typical `thickness` in pixels: the median,
+ * along its skeleton, of the width of the largest disc that fits there. Exact for odd widths of a
+ * straight stroke, one less for even ones. Separates walls or pen strokes from filled areas.
+ */
+export function componentThickness(mask: Mask): Labeling & { regions: (Region & { thickness: number })[] } {
+  const stats = componentStats(mask, 8);
+  const depth = depthOf(mask);
+  const widths: number[][] = stats.regions.map(() => []);
+  const deepest = new Float64Array(stats.count);
+  const skeleton = thinMask(mask).data;
+  stats.labels.forEach((label, i) => {
+    if (!label) return;
+    const width = 2 * depth(i) - 1;
+    if (skeleton[i]) widths[label - 1].push(width);
+    if (width > deepest[label - 1]) deepest[label - 1] = width;
+  });
+  const regions = stats.regions.map((region, k) => {
+    const along = widths[k].sort((a, b) => a - b);
+    // Thinning erases a few tiny blobs altogether: use their deepest pixel.
+    return { ...region, thickness: along.length ? along[Math.floor(along.length / 2)] : deepest[k] };
+  });
+  return { ...stats, regions };
+}
 
 /** Regions of `mask` thinner than `minWidthPx` pixels, as a mask of the same size. */
 export function thinFeatures(mask: Mask, minWidthPx: number): Mask {
@@ -15,11 +49,9 @@ export function thinFeatures(mask: Mask, minWidthPx: number): Mask {
   const out = new Uint8Array(w * h);
   if (minWidthPx <= 0) return { width: w, height: h, data: out };
   const radius = minWidthPx / 2;
-  const background = data.map((v) => (v ? 0 : 1));
-  // Distance to the nearest background pixel, with the image border counted as background.
-  const inside = distanceTransform(padWithBackground(background, w, h), w + 2, h + 2);
+  const depth = depthOf(mask);
   const core = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) core[y * w + x] = data[y * w + x] && inside[(y + 1) * (w + 2) + x + 1] >= radius ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) core[y * w + x] = data[y * w + x] && depth(y * w + x) >= radius ? 1 : 0;
   const toCore = distanceTransform(core, w, h);
   for (let i = 0; i < out.length; i++) out[i] = data[i] && toCore[i] > radius ? 1 : 0;
   return { width: w, height: h, data: out };
