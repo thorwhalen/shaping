@@ -19,8 +19,9 @@ Already have a mask (a segmentation output, say)? Skip the first two lines: a `M
 |---|---|
 | decode (`raster-trace/decode`) | `decodeImage`, `sniffFormat`, `resizeImage` (PNG and JPEG anywhere; the browser's decoder for WebP and HEIC) |
 | mask | `imageToMask` (alpha, Otsu luminance, key colour, adaptive), `otsuThreshold`, `luminance` |
-| morphology | `labelComponents`, `removeSmallComponents`, `fillHoles`, `distanceTransform`, `signedDistanceField`, `gaussianBlur`, `boxBlur` |
+| morphology | `labelComponents`, `componentStats` (area, bounding box, centroid and edge contact per component), `removeSmallComponents`, `fillHoles`, `distanceTransform`, `signedDistanceField`, `gaussianBlur`, `boxBlur` |
 | trace | `traceRings` (mask to polygons: one contour extraction on one smoothed signed distance field, so grow, shrink and smooth are one dial), `marchingSquares`, `simplifyRing`, `nestRings`, `signedArea`, `polygonArea` |
+| fill | `fillPolygon(mask, ringOrPolygon, { value, yUp })`: polygons back into pixels (pixel centres, even-odd), the inverse of `traceRings` |
 | cluster | `clusterColors` (seeded k-means, to split a figure by colour) |
 | width check | `thinFeatures(mask, minWidthPx)`: where is the shape thinner than a width? A printability overlay, **not** a skeleton or centreline extractor |
 | SVG | `svgToParts`, `parseXml`, `parseTransform`, `parsePathData`, `PathBuilder`, `arcToCubics`, `shapeToPathData`, `ringsToPolygons`, `cssColor`, and the transform algebra (`composeTransform`, `applyTransform`, `IDENTITY_TRANSFORM`) |

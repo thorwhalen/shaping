@@ -11,6 +11,7 @@
  *
  * Pipeline: decode (`raster-trace/decode`) -> mask (threshold cascade) -> morphology (components, holes, distance field)
  * -> trace (marching squares on a smoothed signed distance field, simplified, holes nested).
+ * `fillPolygon` goes the other way (polygons into a mask).
  * `svgToParts` and the SVG helpers read vector input without a DOM. Everything is a pure function
  * over typed arrays and plain objects: it runs in a Web Worker, in the browser and in Node, and it
  * has no solid kernel, no schema library and no framework. Only `raster-trace/decode` has
@@ -23,6 +24,7 @@ export type { ImageFormat, RGBAImage } from './decode.js';
 export * from './mask.js';
 export * from './morphology.js';
 export * from './trace.js';
+export * from './fill.js';
 export * from './cluster.js';
 export * from './thin.js';
 export * from './svg.js';
