@@ -16,6 +16,24 @@ describe('componentThickness', () => {
     expect(regions[0].area).toBe(210);
   });
 
+  it.each([3, 7, 11])('is close for a diagonal stroke and a ring of width %i', (width) => {
+    const d = width / Math.SQRT2;
+    const diagonal = fillPolygon(emptyMask(120, 120), [[10, 10 + d], [10 + d, 10], [100 + d, 100], [100, 100 + d]], { yUp: false });
+    const circle = (r: number): Ring => Array.from({ length: 200 }, (_, i) => [60 + r * Math.cos((i / 200) * 2 * Math.PI), 60 + r * Math.sin((i / 200) * 2 * Math.PI)]);
+    const ring = fillPolygon(emptyMask(120, 120), { outer: circle(40 + width / 2), holes: [circle(40 - width / 2)] }, { yUp: false });
+    for (const mask of [diagonal, ring]) {
+      const [region] = componentThickness(mask).regions;
+      expect(Math.abs(region.thickness - width)).toBeLessThanOrEqual(1.5);
+    }
+  });
+
+  it('is quick on a large filled shape', () => {
+    const solid = fillPolygon(emptyMask(1000, 1000), rect(5, 5, 995, 995), { yUp: false });
+    const started = Date.now();
+    expect(componentThickness(solid).regions[0].thickness).toBeGreaterThan(950);
+    expect(Date.now() - started).toBeLessThan(1200);
+  });
+
   it('returns nothing for an empty mask', () => {
     expect(componentThickness(emptyMask(5, 5)).regions).toEqual([]);
   });

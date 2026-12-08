@@ -9,7 +9,6 @@
  */
 import type { Mask } from './types.js';
 import { componentStats, distanceTransform, type Labeling, type Region } from './morphology.js';
-import { thinMask } from './skeleton.js';
 
 /** Distance of every pixel of `mask` to the nearest background pixel, the image border included. */
 function depthOf(mask: Mask): (i: number) => number {
@@ -19,26 +18,36 @@ function depthOf(mask: Mask): (i: number) => number {
 }
 
 /**
- * `componentStats` (8-connected) with each region's typical `thickness` in pixels: the median,
- * along its skeleton, of the width of the largest disc that fits there. Exact for odd widths of a
- * straight stroke, one less for even ones. Separates walls or pen strokes from filled areas.
+ * `componentStats` (8-connected) with each region's typical `thickness` in pixels: the median, over
+ * the ridge of its distance field (its mid-line), of the width of the largest disc that fits there.
+ * A horizontal or vertical stroke of odd width is exact, of even width one less; diagonal and
+ * curved strokes give fractional values within about 1.5 pixels. Separates walls or pen strokes
+ * from filled areas.
  */
 export function componentThickness(mask: Mask): Labeling & { regions: (Region & { thickness: number })[] } {
+  const { width: w, height: h } = mask;
   const stats = componentStats(mask, 8);
+  const { labels } = stats;
   const depth = depthOf(mask);
+  /** No neighbour is deeper: on the mid-line. Every component has at least its deepest pixel. */
+  const onRidge = (i: number) => {
+    const x = i % w;
+    const y = Math.floor(i / w);
+    const here = depth(i);
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny++) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx++) {
+        if (depth(ny * w + nx) > here) return false;
+      }
+    }
+    return true;
+  };
   const widths: number[][] = stats.regions.map(() => []);
-  const deepest = new Float64Array(stats.count);
-  const skeleton = thinMask(mask).data;
-  stats.labels.forEach((label, i) => {
-    if (!label) return;
-    const width = 2 * depth(i) - 1;
-    if (skeleton[i]) widths[label - 1].push(width);
-    if (width > deepest[label - 1]) deepest[label - 1] = width;
+  labels.forEach((label, i) => {
+    if (label && onRidge(i)) widths[label - 1].push(2 * depth(i) - 1);
   });
   const regions = stats.regions.map((region, k) => {
-    const along = widths[k].sort((a, b) => a - b);
-    // Thinning erases a few tiny blobs altogether: use their deepest pixel.
-    return { ...region, thickness: along.length ? along[Math.floor(along.length / 2)] : deepest[k] };
+    const sorted = widths[k].sort((a, b) => a - b);
+    return { ...region, thickness: sorted[Math.floor(sorted.length / 2)] };
   });
   return { ...stats, regions };
 }
