@@ -55,15 +55,34 @@ const NAMED_COLORS: Record<string, string> = {
 
 // ---------------------------------------------------------------- XML
 
-/** An element of a parsed XML document: local (lower-case) name, attributes and child elements. */
+/** An element of a parsed XML document: local (lower-case) name, attributes, child elements and text. */
 export interface XmlNode {
   name: string;
   attrs: Record<string, string>;
   children: XmlNode[];
+  /** Character data before the first child, entities decoded; absent when only blank. */
+  text?: string;
+  /** Character data after this element's end, inside its parent (as in Python's ElementTree); absent when only blank. */
+  tail?: string;
 }
 
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>[]*(?:\[[\s\S]*?\])?\s*>|<\/\s*([^\s>]+)\s*>|<([^\s/>!?]+)((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
 const ATTRIBUTE = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const MAX_CODE_POINT = 0x10ffff;
+
+/** The five XML entities and numeric character references; anything else is left as written. */
+const decodeEntities = (s: string) =>
+  s.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(amp|lt|gt|quot|apos));/g, (whole, hex, dec, name) => {
+    if (name) return NAMED_ENTITIES[name];
+    const code = parseInt(hex ?? dec, hex ? 16 : 10);
+    const allowed = code > 0 && code <= MAX_CODE_POINT && !(code >= 0xd800 && code <= 0xdfff);
+    return allowed ? String.fromCodePoint(code) : whole;
+  });
+
+/** XML white space only: a non-breaking space is text. */
+const BLANK = /^[ \t\r\n]*$/;
 
 const localName = (name: string) => name.slice(name.indexOf(':') + 1).toLowerCase();
 
@@ -71,17 +90,34 @@ const localName = (name: string) => name.slice(name.indexOf(':') + 1).toLowerCas
 export function parseXml(text: string): XmlNode {
   const root: XmlNode = { name: '#document', attrs: {}, children: [] };
   const stack: XmlNode[] = [root];
+  let end = 0;
+  const nodes: XmlNode[] = [root];
+  const addText = (data: string) => {
+    if (!data) return;
+    const parent = stack[stack.length - 1];
+    const previous = parent.children[parent.children.length - 1];
+    if (previous) previous.tail = (previous.tail ?? '') + data;
+    else parent.text = (parent.text ?? '') + data;
+  };
   for (const m of text.matchAll(TOKEN)) {
-    const [, closing, opening, attrText, selfClosing] = m;
+    const [token, closing, opening, attrText, selfClosing] = m;
+    addText(decodeEntities(text.slice(end, m.index)));
+    end = m.index + token.length;
+    if (token.startsWith('<![CDATA[')) addText(token.slice('<![CDATA['.length, -']]>'.length));
     if (closing !== undefined) {
       if (stack.length > 1) stack.pop();
     } else if (opening !== undefined) {
       const attrs: Record<string, string> = {};
-      for (const a of attrText.matchAll(ATTRIBUTE)) attrs[a[1] === 'xlink:href' ? 'href' : a[1]] = a[2] ?? a[3];
+      for (const a of attrText.matchAll(ATTRIBUTE)) attrs[a[1] === 'xlink:href' ? 'href' : a[1]] = decodeEntities(a[2] ?? a[3]);
       const node: XmlNode = { name: localName(opening), attrs, children: [] };
       stack[stack.length - 1].children.push(node);
+      nodes.push(node);
       if (!selfClosing) stack.push(node);
     }
+  }
+  for (const node of nodes) {
+    if (node.text !== undefined && BLANK.test(node.text)) delete node.text;
+    if (node.tail !== undefined && BLANK.test(node.tail)) delete node.tail;
   }
   const svg = root.children.find((n) => n.name === 'svg');
   if (!svg) throw new Error('Not an SVG document: no <svg> element found.');
