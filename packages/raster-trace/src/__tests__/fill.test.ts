@@ -35,6 +35,38 @@ describe('fillPolygon', () => {
   });
 });
 
+describe('fillPolygon, hard cases', () => {
+  it.each([
+    [[3.3, 24.7], [8.8, 31.7]],
+    [[0.3, 14.1], [13.1, 27.7]],
+  ] as [number, number][][])('splits a slanted shared edge exactly (%j to %j)', (a, b) => {
+    for (const yUp of [true, false]) {
+      const left = fillPolygon(emptyMask(40, 40), [a, b, [0, b[1]], [0, a[1]]], { yUp });
+      const right = fillPolygon(emptyMask(40, 40), [b, a, [30, a[1]], [30, b[1]]], { yUp });
+      const both = fillPolygon(emptyMask(40, 40), [[0, a[1]], [30, a[1]], [30, b[1]], [0, b[1]]], { yUp });
+      expect(Array.from(left.data, (v, i) => v + right.data[i])).toEqual(Array.from(both.data));
+    }
+  });
+
+  it('gets back exactly the pixels it was traced from', () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let n = 0; n < 40; n++) {
+      const mask = emptyMask(12, 9);
+      for (let i = 0; i < mask.data.length; i++) mask.data[i] = random() < 0.5 ? 1 : 0;
+      // All rings at once under even-odd, so an island inside a hole stays.
+      const rings = traceRings(mask, { grow: 0, smooth: 0, simplify: 0 }).flatMap((p) => [p.outer, ...p.holes]);
+      const back = fillPolygon(emptyMask(12, 9), { outer: rings[0], holes: rings.slice(1) });
+      expect(Array.from(back.data)).toEqual(Array.from(mask.data));
+    }
+  });
+
+  it('refuses points that are not finite and values that are not bytes', () => {
+    expect(() => fillPolygon(emptyMask(4, 4), [[0, 0], [Number.NaN, 2], [3, 3]])).toThrow(/ring 0, point 1/);
+    expect(() => fillPolygon(emptyMask(4, 4), square(0, 0, 2), { value: 256 })).toThrow(/byte/);
+  });
+});
+
 describe('componentStats', () => {
   it('measures two components, one on the edge', () => {
     const mask = fillPolygon(emptyMask(20, 10), square(0, 0, 3), { yUp: false });
