@@ -16,6 +16,23 @@ describe('thinMask', () => {
     expect(on.length).toBeGreaterThan(38);
   });
 
+  it('keeps a thick diagonal stroke its length (plain Zhang-Suen eats it to a dot)', () => {
+    const stroke = fillPolygon(emptyMask(40, 40), [[3, 8], [8, 3], [36, 31], [31, 36]], { yUp: false });
+    expect(maskArea(thinMask(stroke))).toBeGreaterThan(25);
+    for (const width of [2, 4]) {
+      const steps = emptyMask(50, 44);
+      for (let y = 2; y < 42; y++) steps.data.fill(1, y * 50 + y, y * 50 + y + width);
+      expect(maskArea(thinMask(steps))).toBeGreaterThan(35);
+    }
+  });
+
+  it('thins a large blob without re-reading all of it on every pass', () => {
+    const blob = fillPolygon(emptyMask(600, 600), rect(10, 10, 590, 590), { yUp: false });
+    const started = Date.now();
+    expect(maskArea(thinMask(blob))).toBeGreaterThan(0);
+    expect(Date.now() - started).toBeLessThan(4000); // it took 6.7 s before
+  });
+
   it('keeps a ring closed and connected, and touches the mask border safely', () => {
     const ring = fillPolygon(emptyMask(30, 30), { outer: rect(0, 0, 30, 30), holes: [rect(7, 7, 23, 23)] }, { yUp: false });
     const skeleton = thinMask(ring);
@@ -36,10 +53,18 @@ describe('parseXml text and entities', () => {
     const svg = parseXml('<svg data-a="a &amp;lt; b &#65;&#x42;&nbsp;">\n  <text>R&amp;D <tspan>x</tspan> end</text><desc><![CDATA[<raw &amp;>]]></desc><g> </g></svg>');
     expect(svg.attrs['data-a']).toBe('a &lt; b AB&nbsp;');
     const [text, desc, g] = svg.children;
-    expect(text.text).toBe('R&D  end');
+    expect(text.text).toBe('R&D ');
     expect(text.children[0].text).toBe('x');
+    expect(text.children[0].tail).toBe(' end');
     expect(desc.text).toBe('<raw &amp;>');
     expect(svg.text).toBeUndefined();
     expect(g).not.toHaveProperty('text');
+  });
+
+  it('leaves forbidden references as written, keeps a non-breaking space, and nests deeply', () => {
+    const svg = parseXml('<svg a="&#0;&#xD800;&#X41;"><g>&#160;</g></svg>');
+    expect(svg.attrs.a).toBe('&#0;&#xD800;&#X41;');
+    expect(svg.children[0].text).toBe('\u00a0');
+    expect(() => parseXml(`<svg>${'<g>'.repeat(20000)}${'</g>'.repeat(20000)}</svg>`)).not.toThrow();
   });
 });
