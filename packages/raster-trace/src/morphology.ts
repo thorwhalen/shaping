@@ -1,7 +1,7 @@
 /**
  * Morphology over masks and float fields, hand-written over typed arrays.
  *
- * Connected components (with a stated connectivity), despeckling, hole filling, the exact
+ * Connected components (with a stated connectivity) and their statistics, despeckling, hole filling, the exact
  * Euclidean distance transform (Felzenszwalb and Huttenlocher, 2012), the signed distance field
  * and separable blurs of a float field. Every function returns new arrays; none mutates its input.
  */
@@ -83,6 +83,50 @@ export function labelComponents(mask: Mask, connectivity: Connectivity = FOREGRO
   }
   areas[0] = w * h - foreground;
   return { labels, count, areas: Int32Array.from(areas) };
+}
+
+/** One connected component, in mask coordinates: x to the right, y down from the top row. */
+export interface Region {
+  /** Its number in `labels`, 1..count. */
+  label: number;
+  /** Pixel count. */
+  area: number;
+  /** First and last column and row it covers (inclusive). */
+  bbox: { x0: number; y0: number; x1: number; y1: number };
+  /** Mean of its pixel centres. */
+  centroid: [number, number];
+  /** Whether it has a pixel on the image's border. */
+  touchesEdge: boolean;
+}
+
+/** The labelling of a mask plus one `Region` per component (`regions[i].label === i + 1`). */
+export function componentStats(mask: Mask, connectivity: Connectivity = FOREGROUND_CONNECTIVITY): Labeling & { regions: Region[] } {
+  const { width: w, height: h } = mask;
+  const labeling = labelComponents(mask, connectivity);
+  const { labels, count, areas } = labeling;
+  const regions: Region[] = Array.from({ length: count }, (_, i) => ({
+    label: i + 1,
+    area: areas[i + 1],
+    bbox: { x0: w, y0: h, x1: -1, y1: -1 },
+    centroid: [0, 0],
+    touchesEdge: false,
+  }));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const label = labels[y * w + x];
+      if (!label) continue;
+      const region = regions[label - 1];
+      const box = region.bbox;
+      if (x < box.x0) box.x0 = x;
+      if (x > box.x1) box.x1 = x;
+      if (y < box.y0) box.y0 = y;
+      if (y > box.y1) box.y1 = y;
+      region.centroid[0] += (x + HALF_PIXEL) / region.area;
+      region.centroid[1] += (y + HALF_PIXEL) / region.area;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) region.touchesEdge = true;
+    }
+  }
+  return { ...labeling, regions };
 }
 
 /**
