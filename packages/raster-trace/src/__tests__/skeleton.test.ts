@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { emptyMask, fillPolygon, labelComponents, maskArea, parseXml, thinMask, type Ring } from '../index.js';
+
+const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+describe('thinMask', () => {
+  it('thins a thick bar to one row near its middle, without changing the input', () => {
+    const bar = fillPolygon(emptyMask(60, 20), rect(5, 6, 55, 13), { yUp: false });
+    const before = maskArea(bar);
+    const skeleton = thinMask(bar);
+    expect(maskArea(bar)).toBe(before);
+    const on = [...skeleton.data.keys()].filter((i) => skeleton.data[i]);
+    expect(new Set(on.map((i) => Math.floor(i / 60))).size).toBe(1);
+    expect(Math.floor(on[0] / 60)).toBeGreaterThanOrEqual(8);
+    expect(Math.floor(on[0] / 60)).toBeLessThanOrEqual(10);
+    expect(on.length).toBeGreaterThan(38);
+  });
+
+  it('keeps a ring closed and connected, and touches the mask border safely', () => {
+    const ring = fillPolygon(emptyMask(30, 30), { outer: rect(0, 0, 30, 30), holes: [rect(7, 7, 23, 23)] }, { yUp: false });
+    const skeleton = thinMask(ring);
+    expect(labelComponents(skeleton).count).toBe(1);
+    expect(labelComponents({ ...skeleton, data: skeleton.data.map((v) => 1 - v) }, 4).count).toBeGreaterThanOrEqual(2);
+    expect(maskArea(skeleton)).toBeLessThan(maskArea(ring) / 4);
+  });
+
+  it('leaves a one-pixel line and an empty mask alone', () => {
+    const line = fillPolygon(emptyMask(10, 5), rect(1, 2, 9, 3), { yUp: false });
+    expect(Array.from(thinMask(line).data)).toEqual(Array.from(line.data));
+    expect(maskArea(thinMask(emptyMask(4, 4)))).toBe(0);
+  });
+});
+
+describe('parseXml text and entities', () => {
+  it('decodes entities in attributes and text, and keeps CDATA literal', () => {
+    const svg = parseXml('<svg data-a="a &amp;lt; b &#65;&#x42;&nbsp;">\n  <text>R&amp;D <tspan>x</tspan> end</text><desc><![CDATA[<raw &amp;>]]></desc><g> </g></svg>');
+    expect(svg.attrs['data-a']).toBe('a &lt; b AB&nbsp;');
+    const [text, desc, g] = svg.children;
+    expect(text.text).toBe('R&D  end');
+    expect(text.children[0].text).toBe('x');
+    expect(desc.text).toBe('<raw &amp;>');
+    expect(svg.text).toBeUndefined();
+    expect(g).not.toHaveProperty('text');
+  });
+});
