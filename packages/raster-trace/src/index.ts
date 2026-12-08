@@ -28,4 +28,5 @@ export * from './fill.js';
 export * from './cluster.js';
 export * from './thin.js';
 export * from './skeleton.js';
+export * from './graph.js';
 export * from './svg.js';
