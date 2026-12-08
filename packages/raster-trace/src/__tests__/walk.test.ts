@@ -28,6 +28,14 @@ describe('walkSvg', () => {
     ]);
   });
 
+  it('counts hidden elements too', () => {
+    const big = `<g id="big">${'<rect display="none"/>'.repeat(2000)}</g>`;
+    const fan = '<use href="#big"/>'.repeat(100);
+    const started = Date.now();
+    expect(() => walkSvg(parseXml(`<svg><defs>${big}</defs>${fan}</svg>`), () => {})).toThrow(/more than/);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
   it('stops a use bomb and survives deep nesting and self reference', () => {
     const bomb = Array.from({ length: 8 }, (_, i) => `<g id="g${i}">${`<use href="#g${i + 1}"/>`.repeat(10)}</g>`).join('');
     expect(() => walkSvg(parseXml(`<svg><defs>${bomb}<g id="g8"><rect/></g></defs><use href="#g0"/></svg>`), () => {})).toThrow(/more than/);

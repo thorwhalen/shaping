@@ -584,7 +584,7 @@ function topLevelParts(node: XmlNode, parent: Style, env: Env, out: Array<{ id?:
 export type SvgStyle = Readonly<Style>;
 
 export interface WalkSvgOptions {
-  /** Stop with an error past this many visits (nested `use` can multiply without bound). */
+  /** Stop with an error past this many elements walked, drawn or not (`use` can multiply them). */
   maxElements?: number;
 }
 
@@ -597,22 +597,26 @@ const NOT_DRAWN = new Set(['defs', 'clippath', 'mask', 'symbol', 'marker', 'patt
  * and `visibility: hidden` subtrees left out, and `use` followed to its target. Unlike
  * `svgToParts` it visits text, lines and images too: what to make of them is the caller's choice.
  * CSS in `<style>` sheets is not read.
+ *
+ * `style.matrix` maps into the root element's user units, y down: no `viewBox`, nested `<svg>` or
+ * `<symbol>` viewport is applied (`svgToParts` does map the root's, to mm with y up).
  */
 export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = 100_000 }: WalkSvgOptions = {}): void {
   const ids = new Map<string, XmlNode>();
   indexIds(root, ids);
-  let visited = 0;
+  let walked = 0;
   // An explicit stack: a document can nest deeper than the call stack.
   const stack: { node: XmlNode; parent: Style; uses: number; referenced: boolean }[] = [
     { node: root, parent: { matrix: IDENTITY_TRANSFORM, fill: DEFAULT_FILL, fillRule: 'nonzero' }, uses: 0, referenced: false },
   ];
   while (stack.length) {
     const { node, parent, uses, referenced } = stack.pop()!;
+    // Counted before any filtering: hidden children cost as much to skip, once per `use`.
+    if (++walked > maxElements) throw new Error(`This SVG has more than ${maxElements} elements to walk (nested <use>?).`);
     // A <symbol> is drawn only when a `use` points at it.
     if (NOT_DRAWN.has(node.name) && !(referenced && node.name === 'symbol')) continue;
     const style = styleOf(node, parent);
     if (!style) continue;
-    if (++visited > maxElements) throw new Error(`This SVG draws more than ${maxElements} elements (nested <use>?).`);
     visit(node, style);
     if (node.name === 'use') {
       const target = ids.get((node.attrs.href ?? '').replace(/^#/, ''));
