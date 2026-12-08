@@ -103,10 +103,21 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
     const links = cluster.reduce((n, i) => n + neighbours(i).filter((j) => inside.has(j)).length, 0) / 2;
     if (links - cluster.length + 1 <= squares.length) return [cluster];
     const parent = new Map(cluster.map((i) => [i, i]));
-    const root = (i: number): number => (parent.get(i) === i ? i : root(parent.get(i)!));
+    // iterative, with path compression: a thick (unthinned) input makes clusters of thousands
+    const root = (i: number): number => {
+      let r = i;
+      while (parent.get(r) !== r) r = parent.get(r)!;
+      for (let next = parent.get(i)!; next !== r; i = next, next = parent.get(i)!) parent.set(i, r);
+      return r;
+    };
     for (const [first, ...rest] of squares) for (const other of rest) parent.set(root(other), root(first));
     const byRoot = new Map<number, number[]>();
-    for (const i of cluster) byRoot.set(root(i), [...(byRoot.get(root(i)) ?? []), i]);
+    for (const i of cluster) {
+      const r = root(i);
+      const group = byRoot.get(r);
+      if (group) group.push(i);
+      else byRoot.set(r, [i]);
+    }
     return [...byRoot.values()];
   };
   const seen = new Set<number>();

@@ -41,6 +41,23 @@ describe('thinMask', () => {
     expect(maskArea(skeleton)).toBeLessThan(maskArea(ring) / 4);
   });
 
+  it('never erases a whole component: discs and notched squares keep a pixel', () => {
+    for (let r = 2; r < 40; r++) {
+      const n = 2 * r + 4;
+      const disc = emptyMask(n, n);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if ((x - n / 2) ** 2 + (y - n / 2) ** 2 <= r * r) disc.data[y * n + x] = 1;
+      expect(maskArea(thinMask(disc)), `disc of radius ${r}`).toBeGreaterThan(0);
+    }
+    for (let side = 3; side < 18; side++) {
+      const notched = fillPolygon(emptyMask(side + 4, side + 5), rect(2, 2, side + 2, side + 3), { yUp: false });
+      notched.data[2 * (side + 4) + 2] = 0;
+      const skeleton = thinMask(notched);
+      expect(labelComponents(skeleton).count, `${side} x ${side + 1}`).toBe(1);
+    }
+    const dots = fillPolygon(fillPolygon(emptyMask(12, 6), rect(1, 1, 3, 3), { yUp: false }), rect(7, 2, 9, 4), { yUp: false });
+    expect(labelComponents(thinMask(dots)).count).toBe(2);
+  });
+
   it('leaves a one-pixel line and an empty mask alone', () => {
     const line = fillPolygon(emptyMask(10, 5), rect(1, 2, 9, 3), { yUp: false });
     expect(Array.from(thinMask(line).data)).toEqual(Array.from(line.data));
