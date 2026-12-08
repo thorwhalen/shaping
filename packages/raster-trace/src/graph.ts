@@ -28,9 +28,36 @@ export interface SkeletonGraphOptions {
 const SIDES: ReadonlyArray<readonly [number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const CORNERS: ReadonlyArray<readonly [number, number]> = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
+/** A polyline while branches are being joined: a tree of pieces, flattened once at the end. */
+type Path = { flip?: boolean } & ({ points: Vec2[] } | { head: Path; tail: Path });
+
+const reversed = (path: Path): Path => ({ ...path, flip: !path.flip });
+
+function flatten(path: Path): Vec2[] {
+  const out: Vec2[] = [];
+  const stack: [Path, boolean][] = [[path, false]];
+  while (stack.length) {
+    const [piece, flipped] = stack.pop()!;
+    const flip = flipped !== !!piece.flip;
+    if ('points' in piece) {
+      const points = flip ? [...piece.points].reverse() : piece.points;
+      // Two joined pieces share the node between them (the same array): keep it once.
+      for (let i = points[0] === out[out.length - 1] ? 1 : 0; i < points.length; i++) out.push(points[i]);
+    } else {
+      const [first, second] = flip ? [piece.tail, piece.head] : [piece.head, piece.tail];
+      stack.push([second, flip], [first, flip]);
+    }
+  }
+  return out.map(([x, y]) => [x, y]);
+}
+
 const lengthOf = (points: Vec2[]) =>
   points.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : 0), 0);
 
+/**
+ * The graph of a skeleton. The input must be one pixel wide, as `thinMask` returns: on a thick
+ * shape the result is not meaningful.
+ */
 export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: SkeletonGraphOptions = {}): SkeletonGraph {
   const { width: w, height: h, data } = skeleton;
   const on = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && data[y * w + x] !== 0;
@@ -56,35 +83,59 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
   const nodes: Vec2[] = [];
   const nodeOf = new Map<number, number>();
   const members: number[][] = [];
+  const addNode = (cluster: number[]) => {
+    for (const j of cluster) nodeOf.set(j, nodes.length);
+    const sum = cluster.reduce(([sx, sy], j) => [sx + point(j)[0], sy + point(j)[1]], [0, 0]);
+    nodes.push([sum[0] / cluster.length, sum[1] / cluster.length]);
+    members.push(cluster);
+  };
+  /** The filled 2 x 2 squares among these pixels, each by its four members. */
+  const squaresIn = (inside: Set<number>) =>
+    [...inside].filter((i) => i % w < w - 1 && inside.has(i + 1) && inside.has(i + w) && inside.has(i + w + 1)).map((i) => [i, i + 1, i + w, i + w + 1]);
+  /**
+   * Touching junction pixels are one node, unless they go round a hole: merging a ring would lose
+   * its loop. Then each pixel is a node, except that a filled square (round nothing) stays one.
+   */
+  const groups = (cluster: number[]): number[][] => {
+    if (cluster.length === 1) return [cluster];
+    const inside = new Set(cluster);
+    const squares = squaresIn(inside);
+    const links = cluster.reduce((n, i) => n + neighbours(i).filter((j) => inside.has(j)).length, 0) / 2;
+    if (links - cluster.length + 1 <= squares.length) return [cluster];
+    const parent = new Map(cluster.map((i) => [i, i]));
+    const root = (i: number): number => (parent.get(i) === i ? i : root(parent.get(i)!));
+    for (const [first, ...rest] of squares) for (const other of rest) parent.set(root(other), root(first));
+    const byRoot = new Map<number, number[]>();
+    for (const i of cluster) byRoot.set(root(i), [...(byRoot.get(root(i)) ?? []), i]);
+    return [...byRoot.values()];
+  };
+  const seen = new Set<number>();
   for (const i of pixels) {
-    if (degree.get(i) === 2 || nodeOf.has(i)) continue;
-    const id = nodes.length;
+    if (degree.get(i) === 2 || seen.has(i)) continue;
     const cluster = [i];
-    nodeOf.set(i, id);
+    seen.add(i);
     if (degree.get(i)! > 2) {
       for (let k = 0; k < cluster.length; k++) {
         for (const j of neighbours(cluster[k])) {
-          if (degree.get(j)! > 2 && !nodeOf.has(j)) {
-            nodeOf.set(j, id);
+          if (degree.get(j)! > 2 && !seen.has(j)) {
+            seen.add(j);
             cluster.push(j);
           }
         }
       }
     }
-    const sum = cluster.reduce(([sx, sy], j) => [sx + point(j)[0], sy + point(j)[1]], [0, 0]);
-    nodes.push([sum[0] / cluster.length, sum[1] / cluster.length]);
-    members.push(cluster);
+    groups(cluster).forEach(addNode);
   }
 
-  const edges: (SkeletonEdge | null)[] = [];
+  type Link = { from: number; to: number; path: Path; length: number };
+  const edges: (Link | null)[] = [];
   const at: Set<number>[] = nodes.map(() => new Set());
-  const addEdge = (from: number, to: number, points: Vec2[]) => {
+  const addEdge = (from: number, to: number, path: Path, length: number) => {
     at[from].add(edges.length);
     at[to].add(edges.length);
-    edges.push({ from, to, points, length: lengthOf(points) });
+    edges.push({ from, to, path, length });
   };
   const walked = new Set<number>();
-  const direct = new Set<string>();
   const follow = (from: number, start: number, first: number) => {
     const points = [nodes[from]];
     let previous = start;
@@ -98,7 +149,7 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
     }
     const to = nodeOf.get(current)!;
     points.push(nodes[to]);
-    addEdge(from, to, points);
+    addEdge(from, to, { points }, lengthOf(points));
   };
   members.forEach((cluster, from) => {
     for (const i of cluster) {
@@ -106,12 +157,10 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
         const to = nodeOf.get(j);
         if (to === undefined) {
           if (!walked.has(j)) follow(from, i, j);
-        } else if (to !== from) {
-          const key = from < to ? `${from} ${to}` : `${to} ${from}`;
-          if (!direct.has(key)) {
-            direct.add(key);
-            addEdge(from, to, [nodes[from], nodes[to]]);
-          }
+        } else if (to !== from && i < j) {
+          // Once per pair of pixels, not per pair of nodes: two links between the same two nodes
+          // go round a hole.
+          addEdge(from, to, { points: [nodes[from], nodes[to]] }, lengthOf([nodes[from], nodes[to]]));
         }
       }
     }
@@ -139,19 +188,19 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
     const [a, b] = [...at[node]];
     const first = edges[a]!;
     const second = edges[b]!;
-    const head = first.to === node ? first.points : [...first.points].reverse();
-    const tail = second.from === node ? second.points : [...second.points].reverse();
+    const head = first.to === node ? first.path : reversed(first.path);
+    const tail = second.from === node ? second.path : reversed(second.path);
     const from = first.to === node ? first.from : first.to;
     const to = second.from === node ? second.to : second.from;
     removeEdge(a);
     removeEdge(b);
     removed.add(node);
-    addEdge(from, to, head.concat(tail.slice(1)));
+    addEdge(from, to, { head, tail }, first.length + second.length);
   };
   nodes.forEach((_, node) => join(node));
 
-  const isSpur = (edge: SkeletonEdge | null) => {
-    if (!edge || edge.from === edge.to || edge.length >= minSpur) return false;
+  const isSpur = (edge: Link | null) => {
+    if (!edge || edge.from === edge.to || !(edge.length < minSpur)) return false;
     const [a, b] = [ends(edge.from), ends(edge.to)];
     return (a === 1 && b > 2) || (b === 1 && a > 2);
   };
@@ -178,7 +227,7 @@ export function skeletonGraph(skeleton: Mask, { minSpur = 0, yUp = true }: Skele
     return true;
   });
   return {
-    nodes: kept,
-    edges: edges.flatMap((e) => (e ? [{ ...e, from: index.get(e.from)!, to: index.get(e.to)! }] : [])),
+    nodes: kept.map(([x, y]) => [x, y]),
+    edges: edges.flatMap((e) => (e ? [{ from: index.get(e.from)!, to: index.get(e.to)!, points: flatten(e.path), length: e.length }] : [])),
   };
 }

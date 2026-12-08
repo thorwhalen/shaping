@@ -52,8 +52,23 @@ describe('skeletonGraph', () => {
     for (const edge of graph.edges) expect(edge.length).toBeGreaterThan(25);
   });
 
+  it('keeps the loop of a ring made only of junction pixels', () => {
+    const plus = draw('...#...', '...#...', '...#...', '###.###', '...#...', '...#...', '...#...');
+    const graph = skeletonGraph(plus);
+    expect(graph.edges.length - graph.nodes.length + 1).toBe(1);
+  });
+
+  it('joins pieces in order, and treats a minSpur that is not a number as no pruning', () => {
+    const comb = draw('..#..#..', '..#..#..', '########', '........');
+    const [edge] = skeletonGraph(comb, { minSpur: 3, yUp: false }).edges;
+    const xs = edge.points.map((p) => p[0]);
+    expect(xs).toEqual([...xs].sort((a, b) => (xs[0] < xs[xs.length - 1] ? a - b : b - a)));
+    expect(new Set(xs).size).toBe(xs.length);
+    expect(skeletonGraph(comb, { minSpur: Number.NaN }).edges.length).toBe(skeletonGraph(comb).edges.length);
+  });
+
   it('prunes a long comb quickly', () => {
-    const w = 6000;
+    const w = 48000;
     const comb = emptyMask(w, 6);
     comb.data.fill(1, 3 * w, 4 * w);
     for (let x = 2; x < w - 2; x += 3) for (let y = 1; y < 3; y++) comb.data[y * w + x] = 1;
