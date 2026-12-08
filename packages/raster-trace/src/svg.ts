@@ -517,9 +517,13 @@ interface Shape {
   color?: string;
 }
 
-function indexIds(node: XmlNode, ids: Map<string, XmlNode>): void {
-  if (node.attrs.id) ids.set(node.attrs.id, node);
-  for (const c of node.children) indexIds(c, ids);
+function indexIds(root: XmlNode, ids: Map<string, XmlNode>): void {
+  const stack = [root]; // not recursion: a document can nest deeper than the call stack
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.attrs.id) ids.set(node.attrs.id, node);
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
 }
 
 /** Resolve a node's own presentation properties on top of the inherited ones; null when it is not displayed. */
@@ -572,6 +576,58 @@ function topLevelParts(node: XmlNode, parent: Style, env: Env, out: Array<{ id?:
   }
   const shapes = shapesOf(node, parent, env);
   if (shapes.length) out.push({ id: node.attrs.id, shapes });
+}
+
+// ---------------------------------------------------------------- a walk for other readers
+
+/** What an element inherits: where its coordinates land, and how it would be filled. */
+export type SvgStyle = Readonly<Style>;
+
+export interface WalkSvgOptions {
+  /** Stop with an error past this many elements walked, drawn or not (`use` can multiply them). */
+  maxElements?: number;
+}
+
+/** Elements that are never drawn where they stand. */
+const NOT_DRAWN = new Set(['defs', 'clippath', 'mask', 'symbol', 'marker', 'pattern', 'lineargradient', 'radialgradient', 'style', 'title', 'desc', 'metadata', 'filter', 'script']);
+
+/**
+ * Call `visit` for every displayed element under `root` (as `parseXml` returns it), in document
+ * order, with the style it inherits: `transform`, `fill` and `fill-rule` resolved, `display: none`
+ * and `visibility: hidden` subtrees left out, and `use` followed to its target. Unlike
+ * `svgToParts` it visits text, lines and images too: what to make of them is the caller's choice.
+ * CSS in `<style>` sheets is not read.
+ *
+ * `style.matrix` maps into the root element's user units, y down: no `viewBox`, nested `<svg>` or
+ * `<symbol>` viewport is applied (`svgToParts` does map the root's, to mm with y up).
+ */
+export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = 100_000 }: WalkSvgOptions = {}): void {
+  const ids = new Map<string, XmlNode>();
+  indexIds(root, ids);
+  let walked = 0;
+  // An explicit stack: a document can nest deeper than the call stack.
+  const stack: { node: XmlNode; parent: Style; uses: number; referenced: boolean }[] = [
+    { node: root, parent: { matrix: IDENTITY_TRANSFORM, fill: DEFAULT_FILL, fillRule: 'nonzero' }, uses: 0, referenced: false },
+  ];
+  while (stack.length) {
+    const { node, parent, uses, referenced } = stack.pop()!;
+    // Counted before any filtering: hidden children cost as much to skip, once per `use`.
+    if (++walked > maxElements) throw new Error(`This SVG has more than ${maxElements} elements to walk (nested <use>?).`);
+    // A <symbol> is drawn only when a `use` points at it.
+    if (NOT_DRAWN.has(node.name) && !(referenced && node.name === 'symbol')) continue;
+    const style = styleOf(node, parent);
+    if (!style) continue;
+    visit(node, style);
+    if (node.name === 'use') {
+      const target = ids.get((node.attrs.href ?? '').replace(/^#/, ''));
+      if (target && uses < MAX_USE_DEPTH) {
+        const matrix = composeTransform(style.matrix, [1, 0, 0, 1, attrNumber(node, 'x'), attrNumber(node, 'y')]);
+        stack.push({ node: target, parent: { ...style, matrix }, uses: uses + 1, referenced: true });
+      }
+      continue;
+    }
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push({ node: node.children[i], parent: style, uses, referenced: false });
+  }
 }
 
 // ---------------------------------------------------------------- the root
