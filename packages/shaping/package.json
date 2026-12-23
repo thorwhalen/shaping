@@ -1,6 +1,6 @@
 {
   "name": "shaping",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Turn 2D figures into parametrized 3D solids: a core with pluggable genres (turned components, shadow blocks), a solid kernel on Manifold, and exporters (3MF, STL, GLB, PLY, OBJ, SVG, DXF).",
   "license": "MIT",
   "type": "module",
