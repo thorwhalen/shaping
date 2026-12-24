@@ -72,4 +72,9 @@ describe('svgToParts and <symbol>', () => {
     const rects = '<rect width="1" height="1"/>'.repeat(100_001);
     expect(svgToParts(`<svg><g id="all">${rects}</g></svg>`).parts).toHaveLength(1);
   });
+
+  it('does not limit many uses of a plain group', () => {
+    const group = `<g id="g">${'<rect width="1" height="1"/>'.repeat(200)}</g>`;
+    expect(svgToParts(`<svg><defs>${group}</defs>${'<use href="#g"/>'.repeat(600)}</svg>`).parts).toHaveLength(600);
+  });
 });

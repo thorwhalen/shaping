@@ -512,8 +512,9 @@ interface Env {
   ids: Map<string, XmlNode>;
   /** The size, in user units, that percentages of the current viewport refer to. */
   viewport?: Size;
-  /** Elements reached through a `use` so far, which is what can multiply without end. */
+  /** Elements walked inside symbols so far, shared by the whole document; `inSymbol` says where we are. */
   walked: { count: number };
+  inSymbol?: boolean;
 }
 
 interface Size {
@@ -547,7 +548,7 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
   };
 }
 
-/** Elements a reader walks before it gives up (`svgToParts` counts those behind a `use`). */
+/** Elements a reader walks before it gives up (`svgToParts` counts those inside symbols). */
 const MAX_ELEMENTS = 100_000;
 /** CSS units relative to a font, at the default font size. */
 const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
@@ -555,7 +556,7 @@ const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
 /** All filled shapes under a node, in document order. */
 function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   const name = node.name;
-  if (depth > 0 && ++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements behind its <use> elements (nested <use>?).`);
+  if (env.inSymbol && ++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements inside its symbols (nested <use>?).`);
   if (TEXTS.has(name)) throw new Error('This SVG contains text. Text has no outline here: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
   if (SKIPPED.has(name)) return [];
   const style = styleOf(node, parent);
@@ -632,7 +633,7 @@ function symbolShapes(symbol: XmlNode, use: XmlNode, parent: Style, env: Env, de
     if (w !== undefined && h !== undefined) matrix = composeTransform(matrix, viewBoxTransform(box, { w, h }, symbol.attrs.preserveAspectRatio));
     viewport = { w: box[2], h: box[3] };
   }
-  const inner = { ...env, viewport };
+  const inner = { ...env, viewport, inSymbol: true };
   return symbol.children.flatMap((c) => shapesOf(c, { ...style, matrix }, inner, depth));
 }
 
