@@ -510,6 +510,13 @@ interface Style {
 interface Env {
   tolerance: number;
   ids: Map<string, XmlNode>;
+  /** The size, in user units, that percentages of the current viewport refer to. */
+  viewport?: Size;
+}
+
+interface Size {
+  w: number;
+  h: number;
 }
 
 interface Shape {
@@ -550,7 +557,9 @@ function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
     const target = env.ids.get((node.attrs.href ?? '').replace(/^#/, ''));
     if (!target || depth >= MAX_USE_DEPTH) return [];
     const at = composeTransform(style.matrix, [1, 0, 0, 1, attrNumber(node, 'x'), attrNumber(node, 'y')]);
-    return shapesOf(target, { ...style, matrix: at }, env, depth + 1);
+    const inherited = { ...style, matrix: at };
+    if (target.name === 'symbol') return symbolShapes(target, node, inherited, env, depth + 1);
+    return shapesOf(target, inherited, env, depth + 1);
   }
   const d = shapeToPathData(node);
   if (d === null || style.fill === 'none' || style.fill === 'transparent') return [];
@@ -558,6 +567,51 @@ function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   parsePathData(d, builder);
   const polygons = ringsToPolygons(builder.subs.map((s) => dedupeClosing(s.points)), style.fillRule);
   return polygons.length ? [{ polygons, color: cssColor(style.fill) }] : [];
+}
+
+/** A viewport dimension: user units, an absolute length, or a percentage of `whole`. */
+function dimension(value: string | undefined, whole: number | undefined): number | undefined {
+  const len = parseLength(value);
+  if (!len) return undefined;
+  if (len.unit === '%') return whole === undefined ? undefined : (len.value / 100) * whole;
+  if (len.unit in MM_PER) return (len.value * MM_PER[len.unit]) / PX_TO_MM;
+  return len.unit === '' || len.unit === 'px' ? len.value : undefined;
+}
+
+/** `viewBox` into a `size` viewport at the origin, as `preserveAspectRatio` says (default `xMidYMid meet`). */
+function viewBoxTransform([x, y, w, h]: number[], size: Size, preserve: string | undefined): Affine2 {
+  let sx = size.w / w;
+  let sy = size.h / h;
+  const spec = (preserve ?? '').trim().replace(/^defer\s+/, '');
+  if (!spec.startsWith('none')) sx = sy = /\sslice$/.test(spec) ? Math.max(sx, sy) : Math.min(sx, sy);
+  const along = (key: string | undefined, spare: number) => (key === 'Min' ? 0 : key === 'Max' ? spare : spare / 2);
+  const align = /^x(Min|Mid|Max)Y(Min|Mid|Max)/.exec(spec);
+  return [sx, 0, 0, sy, along(align?.[1], size.w - w * sx) - x * sx, along(align?.[2], size.h - h * sy) - y * sy];
+}
+
+/**
+ * The shapes of a `<symbol>` drawn by `use`: its children, in the viewport the `use` (or the
+ * symbol) sizes, 100% of the current one by default, through the symbol's `viewBox`. What
+ * overflows the viewport is not clipped.
+ */
+function symbolShapes(symbol: XmlNode, use: XmlNode, parent: Style, env: Env, depth: number): Shape[] {
+  const style = styleOf(symbol, parent);
+  if (!style) return [];
+  const size = (axis: 'width' | 'height', whole: number | undefined) =>
+    dimension(use.attrs[axis], whole) ?? dimension(symbol.attrs[axis], whole) ?? whole;
+  const w = size('width', env.viewport?.w);
+  const h = size('height', env.viewport?.h);
+  if ((w !== undefined && w <= 0) || (h !== undefined && h <= 0)) return [];
+  const box = numbers(symbol.attrs.viewBox ?? '');
+  let { matrix } = style;
+  let viewport = w !== undefined && h !== undefined ? { w, h } : env.viewport;
+  if (box.length === 4) {
+    if (box[2] <= 0 || box[3] <= 0) return [];
+    if (w !== undefined && h !== undefined) matrix = composeTransform(matrix, viewBoxTransform(box, { w, h }, symbol.attrs.preserveAspectRatio));
+    viewport = { w: box[2], h: box[3] };
+  }
+  const inner = { ...env, viewport };
+  return symbol.children.flatMap((c) => shapesOf(c, { ...style, matrix }, inner, depth));
 }
 
 function dedupeClosing(ring: Ring): Ring {
@@ -641,6 +695,8 @@ interface Root {
   matrix: Affine2;
   units: SvgUnits;
   extent: number | undefined;
+  /** The page's size in user units. */
+  viewport?: Size;
 }
 
 const parseLength = (s: string | undefined): { value: number; unit: string } | null => {
@@ -680,7 +736,8 @@ function rootOf(svg: XmlNode): Root {
   const matrix: Affine2 = [scale, 0, 0, -scale, -(box?.x ?? 0) * scale, top * scale];
   const longest = userWidth !== undefined && userHeight !== undefined ? Math.max(userWidth, userHeight) * scale : undefined;
   const frame = userWidth !== undefined && userHeight !== undefined ? framed(matrix, box?.x ?? 0, box?.y ?? 0, userWidth, userHeight) : undefined;
-  return { matrix, units, extent: longest, ...(frame ? { frame } : {}) };
+  const viewport = userWidth !== undefined && userHeight !== undefined ? { w: userWidth, h: userHeight } : undefined;
+  return { matrix, units, extent: longest, ...(frame ? { frame } : {}), ...(viewport ? { viewport } : {}) };
 }
 
 /** One part of a parsed SVG: the polygons of its shapes (not unioned: shapes may overlap), and its colour. */
@@ -708,7 +765,7 @@ export function svgToParts(svgText: string): SvgParts {
   const root = rootOf(svg);
   const ids = new Map<string, XmlNode>();
   indexIds(svg, ids);
-  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS };
+  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS, viewport: root.viewport };
   const start: Style = { matrix: root.matrix, fill: DEFAULT_FILL, fillRule: 'nonzero' };
   const found: Array<{ id?: string; shapes: Shape[] }> = [];
   const rootStyle = styleOf(svg, start) ?? start;
