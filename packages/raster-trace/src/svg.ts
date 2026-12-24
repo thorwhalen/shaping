@@ -512,6 +512,8 @@ interface Env {
   ids: Map<string, XmlNode>;
   /** The size, in user units, that percentages of the current viewport refer to. */
   viewport?: Size;
+  /** Elements walked so far, shared by the whole document (`use` can multiply them). */
+  walked: { count: number };
 }
 
 interface Size {
@@ -545,9 +547,15 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
   };
 }
 
+/** Elements a document may make a reader walk, drawn or not. */
+const MAX_ELEMENTS = 100_000;
+/** CSS units relative to a font, at the default font size. */
+const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
+
 /** All filled shapes under a node, in document order. */
 function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   const name = node.name;
+  if (++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements to walk (nested <use>?).`);
   if (TEXTS.has(name)) throw new Error('This SVG contains text. Text has no outline here: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
   if (SKIPPED.has(name)) return [];
   const style = styleOf(node, parent);
@@ -574,7 +582,8 @@ function dimension(value: string | undefined, whole: number | undefined): number
   const len = parseLength(value);
   if (!len) return undefined;
   if (len.unit === '%') return whole === undefined ? undefined : (len.value / 100) * whole;
-  if (len.unit in MM_PER) return (len.value * MM_PER[len.unit]) / PX_TO_MM;
+  if (Object.hasOwn(MM_PER, len.unit)) return (len.value * MM_PER[len.unit]) / PX_TO_MM;
+  if (Object.hasOwn(FONT_UNITS, len.unit)) return len.value * FONT_UNITS[len.unit];
   return len.unit === '' || len.unit === 'px' ? len.value : undefined;
 }
 
@@ -597,10 +606,18 @@ function viewBoxTransform([x, y, w, h]: number[], size: Size, preserve: string |
 function symbolShapes(symbol: XmlNode, use: XmlNode, parent: Style, env: Env, depth: number): Shape[] {
   const style = styleOf(symbol, parent);
   if (!style) return [];
-  const size = (axis: 'width' | 'height', whole: number | undefined) =>
-    dimension(use.attrs[axis], whole) ?? dimension(symbol.attrs[axis], whole) ?? whole;
+  // NaN: a size is given in a unit that is not known here
+  const size = (axis: 'width' | 'height', whole: number | undefined) => {
+    for (const node of [use, symbol]) {
+      const given = styleDeclarations(node.attrs.style)[axis] ?? node.attrs[axis];
+      if (given === undefined || given === 'auto') continue;
+      return dimension(given, whole) ?? (given.trim().endsWith('%') ? undefined : NaN);
+    }
+    return whole;
+  };
   const w = size('width', env.viewport?.w);
   const h = size('height', env.viewport?.h);
+  if (Number.isNaN(w) || Number.isNaN(h)) throw new Error('This SVG sizes a <symbol> in a unit that is not supported here (use px, mm, %, em).');
   if ((w !== undefined && w <= 0) || (h !== undefined && h <= 0)) return [];
   const box = numbers(symbol.attrs.viewBox ?? '');
   let { matrix } = style;
@@ -655,7 +672,7 @@ const NOT_DRAWN = new Set(['defs', 'clippath', 'mask', 'symbol', 'marker', 'patt
  * `style.matrix` maps into the root element's user units, y down: no `viewBox`, nested `<svg>` or
  * `<symbol>` viewport is applied (`svgToParts` does map the root's, to mm with y up).
  */
-export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = 100_000 }: WalkSvgOptions = {}): void {
+export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = MAX_ELEMENTS }: WalkSvgOptions = {}): void {
   const ids = new Map<string, XmlNode>();
   indexIds(root, ids);
   let walked = 0;
@@ -765,7 +782,7 @@ export function svgToParts(svgText: string): SvgParts {
   const root = rootOf(svg);
   const ids = new Map<string, XmlNode>();
   indexIds(svg, ids);
-  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS, viewport: root.viewport };
+  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS, viewport: root.viewport, walked: { count: 0 } };
   const start: Style = { matrix: root.matrix, fill: DEFAULT_FILL, fillRule: 'nonzero' };
   const found: Array<{ id?: string; shapes: Shape[] }> = [];
   const rootStyle = styleOf(svg, start) ?? start;

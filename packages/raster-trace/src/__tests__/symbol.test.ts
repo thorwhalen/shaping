@@ -42,4 +42,25 @@ describe('svgToParts and <symbol>', () => {
     expect(svgToParts(`<svg>${symbol('viewBox="0 0 0 10"')}<use href="#s"/>${rect}</svg>`).parts).toHaveLength(1);
     expect(svgToParts(`<svg>${symbol('')}<use href="#s" width="0"/>${rect}</svg>`).parts).toHaveLength(1);
   });
+
+  it('reads font-relative and CSS sizes, and refuses a unit it does not know', () => {
+    const viewed = symbol('viewBox="0 0 10 10"');
+    expect(box(`${viewed}<use href="#s" width="2em" height="2em"/>`)).toEqual([0, 0, 32, 32]);
+    expect(box(`${viewed}<use href="#s" style="width:20px; height:20px"/>`)).toEqual([0, 0, 20, 20]);
+    expect(() => box(`${viewed}<use href="#s" width="2vw"/>`)).toThrow(/unit/);
+    expect(() => box(`${viewed}<use href="#s" width="5constructor"/>`)).toThrow();
+  });
+
+  it('composes nested symbols, a viewBox with its own origin and a millimetre page', () => {
+    const nested = '<symbol id="a" viewBox="5 5 10 10"><rect x="5" y="5" width="10" height="10"/></symbol><symbol id="s"><use href="#a" width="20" height="20"/></symbol>';
+    expect(box(`${nested}<use href="#s" x="1" y="2"/>`)).toEqual([1, 2, 21, 22]);
+    const { units, parts } = svgToParts(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">${nested}<use href="#s"/></svg>`);
+    expect(units).toBe('mm');
+    expect(Math.max(...parts[0].polygons[0].outer.map((p) => p[0]))).toBe(20);
+  });
+
+  it('stops a symbol that multiplies itself', () => {
+    const bomb = `<symbol id="s">${'<use href="#s"/>'.repeat(12)}<rect width="1" height="1"/></symbol>`;
+    expect(() => svgToParts(`<svg>${bomb}<use href="#s"/></svg>`)).toThrow(/more than/);
+  });
 });
