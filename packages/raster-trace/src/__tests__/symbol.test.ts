@@ -47,8 +47,12 @@ describe('svgToParts and <symbol>', () => {
     const viewed = symbol('viewBox="0 0 10 10"');
     expect(box(`${viewed}<use href="#s" width="2em" height="2em"/>`)).toEqual([0, 0, 32, 32]);
     expect(box(`${viewed}<use href="#s" style="width:20px; height:20px"/>`)).toEqual([0, 0, 20, 20]);
-    expect(() => box(`${viewed}<use href="#s" width="2vw"/>`)).toThrow(/unit/);
-    expect(() => box(`${viewed}<use href="#s" width="5constructor"/>`)).toThrow();
+    expect(() => box(`${viewed}<use href="#s" width="2vw"/>`)).toThrow(/not supported/);
+    expect(() => box(`${viewed}<use href="#s" width="5constructor"/>`)).toThrow(/not supported/);
+    for (const odd of ['', ' auto ', 'AUTO', 'inherit', 'calc(1px)']) {
+      expect(box(`${viewed}<use href="#s" width="${odd}" height="${odd}"/>`)).toEqual([0, 0, 100, 100]);
+    }
+    expect(box(`${viewed}<use href="#s" width="20" height="20" style="width:nonsense; height:20px !important"/>`)).toEqual([0, 0, 20, 20]);
   });
 
   it('composes nested symbols, a viewBox with its own origin and a millimetre page', () => {
@@ -62,5 +66,10 @@ describe('svgToParts and <symbol>', () => {
   it('stops a symbol that multiplies itself', () => {
     const bomb = `<symbol id="s">${'<use href="#s"/>'.repeat(12)}<rect width="1" height="1"/></symbol>`;
     expect(() => svgToParts(`<svg>${bomb}<use href="#s"/></svg>`)).toThrow(/more than/);
+  });
+
+  it('does not limit a large flat drawing', () => {
+    const rects = '<rect width="1" height="1"/>'.repeat(100_001);
+    expect(svgToParts(`<svg><g id="all">${rects}</g></svg>`).parts).toHaveLength(1);
   });
 });

@@ -512,7 +512,7 @@ interface Env {
   ids: Map<string, XmlNode>;
   /** The size, in user units, that percentages of the current viewport refer to. */
   viewport?: Size;
-  /** Elements walked so far, shared by the whole document (`use` can multiply them). */
+  /** Elements reached through a `use` so far, which is what can multiply without end. */
   walked: { count: number };
 }
 
@@ -547,7 +547,7 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
   };
 }
 
-/** Elements a document may make a reader walk, drawn or not. */
+/** Elements a reader walks before it gives up (`svgToParts` counts those behind a `use`). */
 const MAX_ELEMENTS = 100_000;
 /** CSS units relative to a font, at the default font size. */
 const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
@@ -555,7 +555,7 @@ const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
 /** All filled shapes under a node, in document order. */
 function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   const name = node.name;
-  if (++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements to walk (nested <use>?).`);
+  if (depth > 0 && ++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements behind its <use> elements (nested <use>?).`);
   if (TEXTS.has(name)) throw new Error('This SVG contains text. Text has no outline here: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
   if (SKIPPED.has(name)) return [];
   const style = styleOf(node, parent);
@@ -606,18 +606,23 @@ function viewBoxTransform([x, y, w, h]: number[], size: Size, preserve: string |
 function symbolShapes(symbol: XmlNode, use: XmlNode, parent: Style, env: Env, depth: number): Shape[] {
   const style = styleOf(symbol, parent);
   if (!style) return [];
-  // NaN: a size is given in a unit that is not known here
+  // the CSS size, else the attribute, of the use, else of the symbol; what is not a length is ignored
   const size = (axis: 'width' | 'height', whole: number | undefined) => {
     for (const node of [use, symbol]) {
-      const given = styleDeclarations(node.attrs.style)[axis] ?? node.attrs[axis];
-      if (given === undefined || given === 'auto') continue;
-      return dimension(given, whole) ?? (given.trim().endsWith('%') ? undefined : NaN);
+      for (const source of [styleDeclarations(node.attrs.style)[axis], node.attrs[axis]]) {
+        const given = source?.replace(/!\s*important/i, '').trim().toLowerCase();
+        const len = parseLength(given);
+        if (!len) continue;
+        if (len.unit === '%') return dimension(given, whole) ?? whole;
+        const units = dimension(given, whole);
+        if (units === undefined) throw new Error(`This SVG sizes a <symbol> in "${len.unit}", which is not supported here (use px, mm, %, em).`);
+        return units;
+      }
     }
     return whole;
   };
   const w = size('width', env.viewport?.w);
   const h = size('height', env.viewport?.h);
-  if (Number.isNaN(w) || Number.isNaN(h)) throw new Error('This SVG sizes a <symbol> in a unit that is not supported here (use px, mm, %, em).');
   if ((w !== undefined && w <= 0) || (h !== undefined && h <= 0)) return [];
   const box = numbers(symbol.attrs.viewBox ?? '');
   let { matrix } = style;
