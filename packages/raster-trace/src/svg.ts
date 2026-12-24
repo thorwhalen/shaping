@@ -510,6 +510,16 @@ interface Style {
 interface Env {
   tolerance: number;
   ids: Map<string, XmlNode>;
+  /** The size, in user units, that percentages of the current viewport refer to. */
+  viewport?: Size;
+  /** Elements walked inside symbols so far, shared by the whole document; `inSymbol` says where we are. */
+  walked: { count: number };
+  inSymbol?: boolean;
+}
+
+interface Size {
+  w: number;
+  h: number;
 }
 
 interface Shape {
@@ -538,9 +548,15 @@ function styleOf(node: XmlNode, parent: Style): Style | null {
   };
 }
 
+/** Elements a reader walks before it gives up (`svgToParts` counts those inside symbols). */
+const MAX_ELEMENTS = 100_000;
+/** CSS units relative to a font, at the default font size. */
+const FONT_UNITS: Record<string, number> = { em: 16, rem: 16, ex: 8 };
+
 /** All filled shapes under a node, in document order. */
 function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   const name = node.name;
+  if (env.inSymbol && ++env.walked.count > MAX_ELEMENTS) throw new Error(`This SVG has more than ${MAX_ELEMENTS} elements inside its symbols (nested <use>?).`);
   if (TEXTS.has(name)) throw new Error('This SVG contains text. Text has no outline here: convert it to paths first (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines).');
   if (SKIPPED.has(name)) return [];
   const style = styleOf(node, parent);
@@ -550,7 +566,9 @@ function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
     const target = env.ids.get((node.attrs.href ?? '').replace(/^#/, ''));
     if (!target || depth >= MAX_USE_DEPTH) return [];
     const at = composeTransform(style.matrix, [1, 0, 0, 1, attrNumber(node, 'x'), attrNumber(node, 'y')]);
-    return shapesOf(target, { ...style, matrix: at }, env, depth + 1);
+    const inherited = { ...style, matrix: at };
+    if (target.name === 'symbol') return symbolShapes(target, node, inherited, env, depth + 1);
+    return shapesOf(target, inherited, env, depth + 1);
   }
   const d = shapeToPathData(node);
   if (d === null || style.fill === 'none' || style.fill === 'transparent') return [];
@@ -558,6 +576,65 @@ function shapesOf(node: XmlNode, parent: Style, env: Env, depth = 0): Shape[] {
   parsePathData(d, builder);
   const polygons = ringsToPolygons(builder.subs.map((s) => dedupeClosing(s.points)), style.fillRule);
   return polygons.length ? [{ polygons, color: cssColor(style.fill) }] : [];
+}
+
+/** A viewport dimension: user units, an absolute length, or a percentage of `whole`. */
+function dimension(value: string | undefined, whole: number | undefined): number | undefined {
+  const len = parseLength(value);
+  if (!len) return undefined;
+  if (len.unit === '%') return whole === undefined ? undefined : (len.value / 100) * whole;
+  if (Object.hasOwn(MM_PER, len.unit)) return (len.value * MM_PER[len.unit]) / PX_TO_MM;
+  if (Object.hasOwn(FONT_UNITS, len.unit)) return len.value * FONT_UNITS[len.unit];
+  return len.unit === '' || len.unit === 'px' ? len.value : undefined;
+}
+
+/** `viewBox` into a `size` viewport at the origin, as `preserveAspectRatio` says (default `xMidYMid meet`). */
+function viewBoxTransform([x, y, w, h]: number[], size: Size, preserve: string | undefined): Affine2 {
+  let sx = size.w / w;
+  let sy = size.h / h;
+  const spec = (preserve ?? '').trim().replace(/^defer\s+/, '');
+  if (!spec.startsWith('none')) sx = sy = /\sslice$/.test(spec) ? Math.max(sx, sy) : Math.min(sx, sy);
+  const along = (key: string | undefined, spare: number) => (key === 'Min' ? 0 : key === 'Max' ? spare : spare / 2);
+  const align = /^x(Min|Mid|Max)Y(Min|Mid|Max)/.exec(spec);
+  return [sx, 0, 0, sy, along(align?.[1], size.w - w * sx) - x * sx, along(align?.[2], size.h - h * sy) - y * sy];
+}
+
+/**
+ * The shapes of a `<symbol>` drawn by `use`: its children, in the viewport the `use` (or the
+ * symbol) sizes, 100% of the current one by default, through the symbol's `viewBox`. What
+ * overflows the viewport is not clipped.
+ */
+function symbolShapes(symbol: XmlNode, use: XmlNode, parent: Style, env: Env, depth: number): Shape[] {
+  const style = styleOf(symbol, parent);
+  if (!style) return [];
+  // the CSS size, else the attribute, of the use, else of the symbol; what is not a length is ignored
+  const size = (axis: 'width' | 'height', whole: number | undefined) => {
+    for (const node of [use, symbol]) {
+      for (const source of [styleDeclarations(node.attrs.style)[axis], node.attrs[axis]]) {
+        const given = source?.replace(/!\s*important/i, '').trim().toLowerCase();
+        const len = parseLength(given);
+        if (!len) continue;
+        if (len.unit === '%') return dimension(given, whole) ?? whole;
+        const units = dimension(given, whole);
+        if (units === undefined) throw new Error(`This SVG sizes a <symbol> in "${len.unit}", which is not supported here (use px, mm, %, em).`);
+        return units;
+      }
+    }
+    return whole;
+  };
+  const w = size('width', env.viewport?.w);
+  const h = size('height', env.viewport?.h);
+  if ((w !== undefined && w <= 0) || (h !== undefined && h <= 0)) return [];
+  const box = numbers(symbol.attrs.viewBox ?? '');
+  let { matrix } = style;
+  let viewport = w !== undefined && h !== undefined ? { w, h } : env.viewport;
+  if (box.length === 4) {
+    if (box[2] <= 0 || box[3] <= 0) return [];
+    if (w !== undefined && h !== undefined) matrix = composeTransform(matrix, viewBoxTransform(box, { w, h }, symbol.attrs.preserveAspectRatio));
+    viewport = { w: box[2], h: box[3] };
+  }
+  const inner = { ...env, viewport, inSymbol: true };
+  return symbol.children.flatMap((c) => shapesOf(c, { ...style, matrix }, inner, depth));
 }
 
 function dedupeClosing(ring: Ring): Ring {
@@ -601,7 +678,7 @@ const NOT_DRAWN = new Set(['defs', 'clippath', 'mask', 'symbol', 'marker', 'patt
  * `style.matrix` maps into the root element's user units, y down: no `viewBox`, nested `<svg>` or
  * `<symbol>` viewport is applied (`svgToParts` does map the root's, to mm with y up).
  */
-export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = 100_000 }: WalkSvgOptions = {}): void {
+export function walkSvg(root: XmlNode, visit: (node: XmlNode, style: SvgStyle) => void, { maxElements = MAX_ELEMENTS }: WalkSvgOptions = {}): void {
   const ids = new Map<string, XmlNode>();
   indexIds(root, ids);
   let walked = 0;
@@ -641,6 +718,8 @@ interface Root {
   matrix: Affine2;
   units: SvgUnits;
   extent: number | undefined;
+  /** The page's size in user units. */
+  viewport?: Size;
 }
 
 const parseLength = (s: string | undefined): { value: number; unit: string } | null => {
@@ -680,7 +759,8 @@ function rootOf(svg: XmlNode): Root {
   const matrix: Affine2 = [scale, 0, 0, -scale, -(box?.x ?? 0) * scale, top * scale];
   const longest = userWidth !== undefined && userHeight !== undefined ? Math.max(userWidth, userHeight) * scale : undefined;
   const frame = userWidth !== undefined && userHeight !== undefined ? framed(matrix, box?.x ?? 0, box?.y ?? 0, userWidth, userHeight) : undefined;
-  return { matrix, units, extent: longest, ...(frame ? { frame } : {}) };
+  const viewport = userWidth !== undefined && userHeight !== undefined ? { w: userWidth, h: userHeight } : undefined;
+  return { matrix, units, extent: longest, ...(frame ? { frame } : {}), ...(viewport ? { viewport } : {}) };
 }
 
 /** One part of a parsed SVG: the polygons of its shapes (not unioned: shapes may overlap), and its colour. */
@@ -708,7 +788,7 @@ export function svgToParts(svgText: string): SvgParts {
   const root = rootOf(svg);
   const ids = new Map<string, XmlNode>();
   indexIds(svg, ids);
-  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS };
+  const env: Env = { ids, tolerance: root.extent ? FLATNESS_RATIO * root.extent : FALLBACK_FLATNESS, viewport: root.viewport, walked: { count: 0 } };
   const start: Style = { matrix: root.matrix, fill: DEFAULT_FILL, fillRule: 'nonzero' };
   const found: Array<{ id?: string; shapes: Shape[] }> = [];
   const rootStyle = styleOf(svg, start) ?? start;
